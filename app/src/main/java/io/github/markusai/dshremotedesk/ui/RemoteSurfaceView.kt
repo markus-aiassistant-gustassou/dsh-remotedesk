@@ -1,0 +1,360 @@
+package io.github.markusai.dshremotedesk.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import io.github.markusai.dshremotedesk.model.TouchMode
+import io.github.markusai.dshremotedesk.rdpbridge.PointerAction
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+class RemoteSurfaceView(context: Context) : View(context) {
+
+    var onPointer: ((Int, Int, PointerAction) -> Unit)? = null
+    var onTextInput: ((String) -> Unit)? = null
+    var onSpecialKey: ((Int, Boolean) -> Unit)? = null
+
+    var touchMode: TouchMode = TouchMode.POINTER
+        set(value) {
+            field = value
+            cursorX = remoteWidth() / 2f
+            cursorY = remoteHeight() / 2f
+            invalidate()
+        }
+
+    private var bitmap: Bitmap? = null
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private var fitScale = 1f
+    private var zoom = 1f
+    private var offsetX = 0f
+    private var offsetY = 0f
+
+    private var cursorX = 0f
+    private var cursorY = 0f
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var downTimeMs = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var leftButtonDown = false
+    private var longPressHandled = false
+    private var twoFingerTapHandled = false
+    private var pinching = false
+    private var pinchDistance = 0f
+    private var lastTwoFingerY = 0f
+    private var scrollAccumulator = 0f
+
+    private val longPressRunnable = Runnable {
+        if (!leftButtonDown) return@Runnable
+        val x = cursorX.roundToInt()
+        val y = cursorY.roundToInt()
+        onPointer?.invoke(x, y, PointerAction.RIGHT_DOWN)
+        onPointer?.invoke(x, y, PointerAction.RIGHT_UP)
+        longPressHandled = true
+    }
+
+    init {
+        isFocusableInTouchMode = true
+        setBackgroundColor(android.graphics.Color.BLACK)
+    }
+
+    fun setBitmap(newBitmap: Bitmap?) {
+        val changed = bitmap !== newBitmap
+        bitmap = newBitmap
+        if (changed) {
+            updateTransform()
+            cursorX = remoteWidth() / 2f
+            cursorY = remoteHeight() / 2f
+        }
+        invalidate()
+    }
+
+    fun onFrameVersionChanged() {
+        invalidate()
+    }
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        updateTransform()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val image = bitmap ?: return
+        val dest = RectF(offsetX, offsetY, offsetX + image.width * scale(), offsetY + image.height * scale())
+        canvas.drawBitmap(image, null, dest, paint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                requestFocus()
+                downTimeMs = SystemClock.uptimeMillis()
+                downX = event.x
+                downY = event.y
+                lastTouchX = event.x
+                lastTouchY = event.y
+                longPressHandled = false
+                twoFingerTapHandled = false
+                pinching = false
+                if (touchMode == TouchMode.POINTER) {
+                    val remote = toRemote(event.x, event.y)
+                    cursorX = remote.first
+                    cursorY = remote.second
+                    onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.MOVE)
+                    onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.LEFT_DOWN)
+                    leftButtonDown = true
+                }
+                postDelayed(longPressRunnable, LONG_PRESS_MS)
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(longPressRunnable)
+                if (event.actionIndex == 1) {
+                    if (leftButtonDown) {
+                        onPointer?.invoke(
+                            cursorX.roundToInt(),
+                            cursorY.roundToInt(),
+                            PointerAction.LEFT_UP,
+                        )
+                        leftButtonDown = false
+                    }
+                    val quick = SystemClock.uptimeMillis() - downTimeMs < TWO_FINGER_TAP_MS
+                    if (touchMode == TouchMode.POINTER && quick && !pinching) {
+                        val remote = toRemote(downX, downY)
+                        onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.RIGHT_DOWN)
+                        onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.RIGHT_UP)
+                        twoFingerTapHandled = true
+                        return true
+                    }
+                    pinching = true
+                    pinchDistance = pointerDistance(event)
+                    lastTwoFingerY = (event.getY(0) + event.getY(1)) / 2f
+                    scrollAccumulator = 0f
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2 && pinching) {
+                    val distance = pointerDistance(event)
+                    if (pinchDistance > 0f) {
+                        zoom = (zoom * distance / pinchDistance).coerceIn(0.5f, 4f)
+                        updateTransform()
+                    }
+                    pinchDistance = distance
+                    val middleY = (event.getY(0) + event.getY(1)) / 2f
+                    scrollAccumulator += middleY - lastTwoFingerY
+                    lastTwoFingerY = middleY
+                    while (abs(scrollAccumulator) >= SCROLL_STEP_PX) {
+                        val action = if (scrollAccumulator > 0) PointerAction.SCROLL_DOWN else PointerAction.SCROLL_UP
+                        onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), action)
+                        scrollAccumulator -= scrollAccumulator.sign()
+                    }
+                    return true
+                }
+                if (event.pointerCount != 1) return true
+                if (touchMode == TouchMode.POINTER) {
+                    val remote = toRemote(event.x, event.y)
+                    cursorX = remote.first
+                    cursorY = remote.second
+                    onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.MOVE)
+                } else {
+                    val dx = (event.x - lastTouchX) * TOUCHPAD_SENSITIVITY
+                    val dy = (event.y - lastTouchY) * TOUCHPAD_SENSITIVITY
+                    cursorX = (cursorX + dx).coerceIn(0f, remoteWidth().coerceAtLeast(1).toFloat())
+                    cursorY = (cursorY + dy).coerceIn(0f, remoteHeight().coerceAtLeast(1).toFloat())
+                    onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.MOVE)
+                    invalidate()
+                }
+                lastTouchX = event.x
+                lastTouchY = event.y
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.pointerCount == 2) pinching = false
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPressRunnable)
+                val duration = SystemClock.uptimeMillis() - downTimeMs
+                val moved = hypot(event.x - downX, event.y - downY)
+                when {
+                    pinching || twoFingerTapHandled || longPressHandled -> Unit
+                    touchMode == TouchMode.TOUCHPAD && duration < TAP_MS && moved < TAP_SLOP_PX -> {
+                        onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_DOWN)
+                        onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_UP)
+                    }
+                    leftButtonDown -> {
+                        onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_UP)
+                    }
+                }
+                leftButtonDown = false
+                pinching = false
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressRunnable)
+                if (leftButtonDown) {
+                    onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_UP)
+                }
+                leftButtonDown = false
+                pinching = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val vk = specialKeyCode(keyCode)
+        if (vk != null) {
+            onSpecialKey?.invoke(vk, true)
+            return true
+        }
+        val unicode = event.unicodeChar
+        if (unicode != 0 && event.action == KeyEvent.ACTION_DOWN) {
+            onTextInput?.invoke(unicode.toChar().toString())
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val vk = specialKeyCode(keyCode)
+        if (vk != null) {
+            onSpecialKey?.invoke(vk, false)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT
+        return object : BaseInputConnection(this, false) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                val value = text?.toString().orEmpty()
+                if (value.isNotEmpty()) onTextInput?.invoke(value)
+                return true
+            }
+
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                repeat(beforeLength.coerceAtLeast(0)) {
+                    onSpecialKey?.invoke(VK_BACK, true)
+                    onSpecialKey?.invoke(VK_BACK, false)
+                }
+                return true
+            }
+        }
+    }
+
+    private fun scale(): Float = fitScale * zoom
+
+    private fun remoteWidth(): Int = bitmap?.width ?: 0
+
+    private fun remoteHeight(): Int = bitmap?.height ?: 0
+
+    private fun updateTransform() {
+        val image = bitmap ?: return
+        if (width == 0 || height == 0 || image.width == 0 || image.height == 0) return
+        fitScale = minOf(width.toFloat() / image.width, height.toFloat() / image.height)
+        val scaledWidth = image.width * scale()
+        val scaledHeight = image.height * scale()
+        offsetX = (width - scaledWidth) / 2f
+        offsetY = (height - scaledHeight) / 2f
+        invalidate()
+    }
+
+    private fun toRemote(viewX: Float, viewY: Float): Pair<Float, Float> {
+        val s = scale()
+        if (s <= 0f) return 0f to 0f
+        val x = ((viewX - offsetX) / s).coerceIn(0f, remoteWidth().coerceAtLeast(1).toFloat())
+        val y = ((viewY - offsetY) / s).coerceIn(0f, remoteHeight().coerceAtLeast(1).toFloat())
+        return x to y
+    }
+
+    private fun pointerDistance(event: MotionEvent): Float {
+        val dx = event.getX(0) - event.getX(1)
+        val dy = event.getY(0) - event.getY(1)
+        return hypot(dx, dy)
+    }
+
+    private fun Float.sign(): Float = if (this >= 0f) 1f else -1f
+
+    private fun specialKeyCode(keyCode: Int): Int? = when (keyCode) {
+        KeyEvent.KEYCODE_DEL -> VK_BACK
+        KeyEvent.KEYCODE_FORWARD_DEL -> VK_DELETE
+        KeyEvent.KEYCODE_TAB -> VK_TAB
+        KeyEvent.KEYCODE_ENTER -> VK_RETURN
+        KeyEvent.KEYCODE_ESCAPE -> VK_ESCAPE
+        KeyEvent.KEYCODE_SPACE -> VK_SPACE
+        KeyEvent.KEYCODE_DPAD_LEFT -> VK_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> VK_RIGHT
+        KeyEvent.KEYCODE_DPAD_UP -> VK_UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> VK_DOWN
+        KeyEvent.KEYCODE_HOME -> VK_HOME
+        KeyEvent.KEYCODE_MOVE_HOME -> VK_HOME
+        KeyEvent.KEYCODE_MOVE_END -> VK_END
+        KeyEvent.KEYCODE_PAGE_UP -> VK_PRIOR
+        KeyEvent.KEYCODE_PAGE_DOWN -> VK_NEXT
+        KeyEvent.KEYCODE_INSERT -> VK_INSERT
+        KeyEvent.KEYCODE_SHIFT_LEFT -> VK_LSHIFT
+        KeyEvent.KEYCODE_SHIFT_RIGHT -> VK_RSHIFT
+        KeyEvent.KEYCODE_CTRL_LEFT -> VK_LCONTROL
+        KeyEvent.KEYCODE_CTRL_RIGHT -> VK_RCONTROL
+        KeyEvent.KEYCODE_ALT_LEFT -> VK_LMENU
+        KeyEvent.KEYCODE_ALT_RIGHT -> VK_RMENU
+        KeyEvent.KEYCODE_META_LEFT -> VK_LWIN
+        KeyEvent.KEYCODE_META_RIGHT -> VK_RWIN
+        else -> null
+    }
+
+    private companion object {
+        const val LONG_PRESS_MS = 500L
+        const val TWO_FINGER_TAP_MS = 250L
+        const val TAP_MS = 300L
+        const val TAP_SLOP_PX = 24f
+        const val SCROLL_STEP_PX = 72f
+        const val TOUCHPAD_SENSITIVITY = 1.5f
+
+        const val VK_BACK = 0x08
+        const val VK_TAB = 0x09
+        const val VK_RETURN = 0x0D
+        const val VK_SHIFT = 0x10
+        const val VK_ESCAPE = 0x1B
+        const val VK_SPACE = 0x20
+        const val VK_PRIOR = 0x21
+        const val VK_NEXT = 0x22
+        const val VK_END = 0x23
+        const val VK_HOME = 0x24
+        const val VK_LEFT = 0x25
+        const val VK_UP = 0x26
+        const val VK_RIGHT = 0x27
+        const val VK_DOWN = 0x28
+        const val VK_INSERT = 0x2D
+        const val VK_DELETE = 0x2E
+        const val VK_LSHIFT = 0xA0
+        const val VK_RSHIFT = 0xA1
+        const val VK_LCONTROL = 0xA2
+        const val VK_RCONTROL = 0xA3
+        const val VK_LMENU = 0xA4
+        const val VK_RMENU = 0xA5
+        const val VK_LWIN = 0x5B
+        const val VK_RWIN = 0x5C
+    }
+}

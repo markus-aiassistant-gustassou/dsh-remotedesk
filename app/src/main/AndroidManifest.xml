@@ -1,7 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.MODIFY_AUDIO_SETTINGS"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.CAMERA"
+        tools:node="remove" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
     <application
+        tools:replace="android:theme"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -19,6 +38,37 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.ShortcutsActivity"
+            tools:node="remove" />
+        <activity-alias
+            android:name="com.freerdp.freerdpcore.presentation.CreateShortcuts"
+            tools:node="remove" />
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.BookmarkActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.ApplicationSettingsActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.SessionActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.AboutActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.HelpActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.freerdp.freerdpcore.presentation.PrintProxyActivity"
+            tools:node="remove" />
+        <provider
+            android:name="com.freerdp.freerdpcore.utils.ClipboardImageProvider"
+            tools:node="remove" />
+        <service
+            android:name="com.freerdp.freerdpcore.presentation.KeyboardAccessibilityService"
+            tools:node="remove" />
     </application>
 
 </manifest>

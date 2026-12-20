@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import io.github.markusai.dshremotedesk.data.SharedPreferencesConnectionStore
 import io.github.markusai.dshremotedesk.model.ConnectionProfile
+import io.github.markusai.dshremotedesk.rdpbridge.FreeRdpSessionEngine
+import io.github.markusai.dshremotedesk.rdpbridge.RemoteSessionEngine
 import io.github.markusai.dshremotedesk.rdpbridge.UnavailableSessionEngine
 import io.github.markusai.dshremotedesk.security.AndroidKeystorePasswordCipher
 import io.github.markusai.dshremotedesk.security.PasswordCipher
@@ -33,13 +35,18 @@ private sealed interface Screen {
 class MainActivity : ComponentActivity() {
     private lateinit var passwordCipher: PasswordCipher
     private lateinit var store: SharedPreferencesConnectionStore
-    private val engine = UnavailableSessionEngine()
+    private lateinit var engine: RemoteSessionEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         passwordCipher = AndroidKeystorePasswordCipher.create()
         store = SharedPreferencesConnectionStore(this, passwordCipher)
+        engine = try {
+            FreeRdpSessionEngine(this)
+        } catch (e: LinkageError) {
+            UnavailableSessionEngine()
+        }
         setContent {
             DshRemoteDeskTheme {
                 AppRoot(
@@ -74,7 +81,7 @@ private fun AppRoot(
     onSave: (ConnectionProfile, String?) -> Boolean,
     onDelete: (String) -> Boolean,
     decryptPassword: (String) -> String?,
-    engine: UnavailableSessionEngine,
+    engine: RemoteSessionEngine,
 ) {
     var profiles by remember { mutableStateOf(loadProfiles()) }
     var screen by remember { mutableStateOf<Screen>(Screen.List) }

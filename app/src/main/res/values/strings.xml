@@ -44,5 +44,14 @@
     <string name="status_connected">Connected</string>
     <string name="status_disconnected">Disconnected</string>
     <string name="status_failed">Connection failed</string>
+    <string name="certificate_title">Verify certificate</string>
+    <string name="certificate_changed_title">Certificate changed</string>
+    <string name="certificate_host">Host: %1$s:%2$d</string>
+    <string name="certificate_subject">Subject: %1$s</string>
+    <string name="certificate_issuer">Issuer: %1$s</string>
+    <string name="certificate_fingerprint">Fingerprint: %1$s</string>
+    <string name="certificate_old_fingerprint">Previous fingerprint: %1$s</string>
+    <string name="certificate_accept">Trust and connect</string>
+    <string name="certificate_reject">Reject</string>
     <string name="keyboard_label">Keyboard</string>
 </resources>

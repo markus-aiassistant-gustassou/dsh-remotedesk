@@ -44,5 +44,14 @@
     <string name="status_connected">已连接</string>
     <string name="status_disconnected">已断开</string>
     <string name="status_failed">连接失败</string>
+    <string name="certificate_title">验证证书</string>
+    <string name="certificate_changed_title">证书已更改</string>
+    <string name="certificate_host">主机：%1$s:%2$d</string>
+    <string name="certificate_subject">主题：%1$s</string>
+    <string name="certificate_issuer">颁发者：%1$s</string>
+    <string name="certificate_fingerprint">指纹：%1$s</string>
+    <string name="certificate_old_fingerprint">旧指纹：%1$s</string>
+    <string name="certificate_accept">信任并连接</string>
+    <string name="certificate_reject">拒绝</string>
     <string name="keyboard_label">键盘</string>
 </resources>

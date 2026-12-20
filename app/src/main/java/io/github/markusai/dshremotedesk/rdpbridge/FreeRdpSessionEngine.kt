@@ -1,0 +1,400 @@
+package io.github.markusai.dshremotedesk.rdpbridge
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import com.freerdp.freerdpcore.application.GlobalApp
+import com.freerdp.freerdpcore.application.SessionState
+import com.freerdp.freerdpcore.services.LibFreeRDP
+import io.github.markusai.dshremotedesk.model.ConnectionProfile
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Ponte entre as nossas telas e a biblioteca aberta FreeRDP.
+ *
+ * A conexão do motor é bloqueante, então ela roda em rotina dedicada. Os
+ * eventos da biblioteca chegam nas rotinas dela e são traduzidos para o
+ * estado único que as telas observam.
+ */
+class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
+    LibFreeRDP.EventListener,
+    LibFreeRDP.UIEventListener {
+
+    private val appContext: Context = context.applicationContext
+    private val mutableState = MutableStateFlow(SessionUiState())
+    private val mutableBitmap = MutableStateFlow<Bitmap?>(null)
+    private val mutableFrameVersion = MutableStateFlow(0L)
+    private val mutableCertPrompt = MutableStateFlow<CertificatePrompt?>(null)
+
+    override val state: StateFlow<SessionUiState> = mutableState.asStateFlow()
+    override val frameBitmap: StateFlow<Bitmap?> = mutableBitmap.asStateFlow()
+    override val frameVersion: StateFlow<Long> = mutableFrameVersion.asStateFlow()
+    override val certificatePrompt: StateFlow<CertificatePrompt?> = mutableCertPrompt.asStateFlow()
+
+    private val instance = AtomicLong(0L)
+    private val userDisconnecting = AtomicBoolean(false)
+    private val bitmapLock = Object()
+    private val certLock = Object()
+    private val certPrefs = appContext.getSharedPreferences(CERT_PREFS, Context.MODE_PRIVATE)
+
+    @Volatile private var sessionState: SessionState? = null
+    @Volatile private var connectThread: Thread? = null
+    @Volatile private var clipboardEnabled: Boolean = true
+    @Volatile private var lastRemoteClipboard: String? = null
+    @Volatile private var currentPassword: String = ""
+    @Volatile private var currentProfile: ConnectionProfile? = null
+    private var certAccepted: Boolean? = null
+
+    init {
+        LibFreeRDP.setEventListener(this)
+    }
+
+    override fun connect(profile: ConnectionProfile, plaintextPassword: String) {
+        if (instance.get() != 0L) return
+        currentProfile = profile
+        currentPassword = plaintextPassword
+        clipboardEnabled = profile.clipboardEnabled
+        userDisconnecting.set(false)
+        mutableState.value = SessionUiState(
+            status = SessionStatus.CONNECTING,
+            profileId = profile.id,
+        )
+        val thread = Thread(
+            {
+                var inst = 0L
+                try {
+                    val session = GlobalApp.createSession(buildUri(profile, plaintextPassword), appContext)
+                    sessionState = session
+                    inst = session.instance
+                    instance.set(inst)
+                    session.setUIEventListener(this)
+                    session.connect(appContext)
+                } catch (e: Exception) {
+                    if (!userDisconnecting.get()) {
+                        mutableState.value = SessionUiState(
+                            status = SessionStatus.FAILED,
+                            error = SessionError.UNKNOWN,
+                            profileId = profile.id,
+                        )
+                    }
+                } finally {
+                    if (inst != 0L) {
+                        GlobalApp.freeSession(inst)
+                        instance.set(0L)
+                    }
+                    sessionState = null
+                    currentPassword = ""
+                }
+            },
+            "dsh-remotedesk-rdp",
+        )
+        connectThread = thread
+        thread.start()
+    }
+
+    override fun disconnect() {
+        userDisconnecting.set(true)
+        val inst = instance.get()
+        if (inst != 0L) {
+            try {
+                LibFreeRDP.disconnect(inst)
+            } catch (e: Exception) {
+                // A rotina de conexão relata o estado final.
+            }
+        }
+        mutableState.value = SessionUiState(
+            status = SessionStatus.DISCONNECTED,
+            profileId = currentProfile?.id,
+        )
+    }
+
+    override fun close() {
+        disconnect()
+        LibFreeRDP.setEventListener(null)
+    }
+
+    override fun sendPointer(x: Int, y: Int, action: PointerAction) {
+        val inst = instance.get()
+        if (inst == 0L) return
+        val flags = when (action) {
+            PointerAction.MOVE -> PTR_MOVE
+            PointerAction.LEFT_DOWN -> PTR_LEFT or PTR_DOWN
+            PointerAction.LEFT_UP -> PTR_LEFT
+            PointerAction.RIGHT_DOWN -> PTR_RIGHT or PTR_DOWN
+            PointerAction.RIGHT_UP -> PTR_RIGHT
+            PointerAction.MIDDLE_DOWN -> PTR_MIDDLE or PTR_DOWN
+            PointerAction.MIDDLE_UP -> PTR_MIDDLE
+            PointerAction.SCROLL_UP -> PTR_WHEEL or WHEEL_NOTCH
+            PointerAction.SCROLL_DOWN -> PTR_WHEEL or PTR_WHEEL_NEGATIVE or (255 - WHEEL_NOTCH + 1)
+        }
+        LibFreeRDP.sendCursorEvent(inst, x.coerceAtLeast(0), y.coerceAtLeast(0), flags)
+    }
+
+    override fun sendKey(keyCode: Int, down: Boolean) {
+        val inst = instance.get()
+        if (inst == 0L) return
+        LibFreeRDP.sendKeyEvent(inst, keyCode, down)
+    }
+
+    override fun sendText(text: String) {
+        val inst = instance.get()
+        if (inst == 0L || text.isEmpty()) return
+        for (char in text) {
+            LibFreeRDP.sendUnicodeKeyEvent(inst, char.code, true)
+            LibFreeRDP.sendUnicodeKeyEvent(inst, char.code, false)
+        }
+    }
+
+    override fun sendClipboardText(text: String) {
+        val inst = instance.get()
+        if (inst == 0L || !clipboardEnabled) return
+        if (text == lastRemoteClipboard) return
+        LibFreeRDP.sendClipboardData(inst, text)
+    }
+
+    override fun respondToCertificate(accepted: Boolean) {
+        synchronized(certLock) {
+            certAccepted = accepted
+            certLock.notifyAll()
+        }
+    }
+
+    override fun resize(width: Int, height: Int) {
+        val inst = instance.get()
+        if (inst == 0L || width <= 0 || height <= 0) return
+        LibFreeRDP.sendMonitorLayout(inst, width, height)
+    }
+
+    // Eventos gerais da biblioteca.
+
+    override fun OnPreConnect(instance: Long) = Unit
+
+    override fun OnConnectionSuccess(instance: Long) {
+        if (instance == this.instance.get()) {
+            mutableState.value = SessionUiState(
+                status = SessionStatus.CONNECTED,
+                profileId = currentProfile?.id,
+            )
+        }
+    }
+
+    override fun OnConnectionFailure(instance: Long) {
+        if (instance == this.instance.get() && !userDisconnecting.get()) {
+            mutableState.value = SessionUiState(
+                status = SessionStatus.FAILED,
+                error = SessionError.UNKNOWN,
+                profileId = currentProfile?.id,
+            )
+        }
+    }
+
+    override fun OnDisconnecting(instance: Long) = Unit
+
+    override fun OnDisconnected(instance: Long) {
+        if (instance == this.instance.get()) {
+            mutableState.value = SessionUiState(
+                status = SessionStatus.DISCONNECTED,
+                profileId = currentProfile?.id,
+            )
+        }
+    }
+
+    // Eventos de interface chamados pela biblioteca.
+
+    override fun OnSettingsChanged(width: Int, height: Int, bpp: Int) {
+        ensureBitmap(width, height, bpp)
+    }
+
+    override fun OnReconnecting() {
+        mutableState.value = SessionUiState(
+            status = SessionStatus.CONNECTING,
+            profileId = currentProfile?.id,
+        )
+    }
+
+    override fun OnAuthenticate(
+        username: StringBuilder,
+        domain: StringBuilder,
+        password: StringBuilder,
+    ): Boolean {
+        val profile = currentProfile ?: return false
+        if (username.isEmpty()) username.append(profile.username)
+        if (domain.isEmpty()) domain.append(profile.domain)
+        if (password.isEmpty()) password.append(currentPassword)
+        return true
+    }
+
+    override fun OnGatewayAuthenticate(
+        username: StringBuilder,
+        domain: StringBuilder,
+        password: StringBuilder,
+    ): Boolean = OnAuthenticate(username, domain, password)
+
+    override fun OnVerifiyCertificateEx(
+        host: String,
+        port: Long,
+        commonName: String,
+        subject: String,
+        issuer: String,
+        fingerprint: String,
+        flags: Long,
+    ): Int = handleCertificate(
+        CertificatePrompt(host, port, commonName, subject, issuer, fingerprint),
+    )
+
+    override fun OnVerifyChangedCertificateEx(
+        host: String,
+        port: Long,
+        commonName: String,
+        subject: String,
+        issuer: String,
+        fingerprint: String,
+        oldSubject: String,
+        oldIssuer: String,
+        oldFingerprint: String,
+        flags: Long,
+    ): Int = handleCertificate(
+        CertificatePrompt(
+            host = host,
+            port = port,
+            commonName = commonName,
+            subject = subject,
+            issuer = issuer,
+            fingerprint = fingerprint,
+            changed = true,
+            oldFingerprint = oldFingerprint,
+        ),
+    )
+
+    override fun OnExperimentalFeature(feature: Int): Boolean = true
+
+    override fun OnGraphicsUpdate(x: Int, y: Int, width: Int, height: Int) {
+        val inst = instance.get()
+        if (inst == 0L) return
+        synchronized(bitmapLock) {
+            val bitmap = mutableBitmap.value ?: return
+            if (LibFreeRDP.updateGraphics(inst, bitmap, x, y, width, height)) {
+                mutableFrameVersion.value += 1L
+            }
+        }
+    }
+
+    override fun OnGraphicsResize(width: Int, height: Int, bpp: Int) {
+        ensureBitmap(width, height, bpp)
+    }
+
+    override fun OnRemoteClipboardChanged(data: String) {
+        if (!clipboardEnabled) return
+        lastRemoteClipboard = data
+        val manager = appContext.getSystemService(ClipboardManager::class.java) ?: return
+        manager.setPrimaryClip(ClipData.newPlainText("dsh-remotedesk", data))
+    }
+
+    override fun OnRemoteClipboardHtmlChanged(text: String, html: String) = Unit
+
+    override fun OnRemoteClipboardImageChanged(data: ByteArray) = Unit
+
+    override fun OnPointerSet(pixels: IntArray, width: Int, height: Int, hotX: Int, hotY: Int) = Unit
+
+    override fun OnPointerSetNull() = Unit
+
+    override fun OnPointerSetDefault() = Unit
+
+    override fun OnRailWindowUpdate(windowId: Long, width: Int, height: Int, pixels: IntArray) = Unit
+
+    override fun OnRailWindowMove(windowId: Long, x: Int, y: Int, w: Int, h: Int) = Unit
+
+    override fun OnRailWindowHide(windowId: Long) = Unit
+
+    override fun OnRailWindowDestroy(windowId: Long) = Unit
+
+    override fun OnRailSessionEnd() = Unit
+
+    override fun OnRailMonitoredDesktop(windowIds: LongArray, activeWindowId: Long) = Unit
+
+    private fun buildUri(profile: ConnectionProfile, plaintextPassword: String): Uri {
+        val metrics = appContext.resources.displayMetrics
+        val (width, height) = profile.targetSize(metrics.widthPixels, metrics.heightPixels)
+        val hostForAuthority = if (profile.host.contains(":") && !profile.host.startsWith("[")) {
+            "[${profile.host}]"
+        } else {
+            profile.host
+        }
+        val authority = if (profile.port == ConnectionProfile.DEFAULT_PORT) {
+            hostForAuthority
+        } else {
+            "$hostForAuthority:${profile.port}"
+        }
+        return Uri.Builder()
+            .scheme("freerdp")
+            .authority(authority)
+            .appendQueryParameter("u", profile.username)
+            .appendQueryParameter("p", plaintextPassword)
+            .apply {
+                if (profile.domain.isNotBlank()) appendQueryParameter("d", profile.domain)
+            }
+            .appendQueryParameter("size", "${width}x${height}")
+            .appendQueryParameter("bpp", "32")
+            .appendQueryParameter("sec", "nla")
+            .appendQueryParameter("clipboard", if (profile.clipboardEnabled) "+" else "-")
+            .appendQueryParameter("network", "auto")
+            .appendQueryParameter("rfx", "")
+            .appendQueryParameter(
+                "gfx",
+                if (LibFreeRDP.hasH264Support()) "AVC444,AVC420,RFX,progressive" else "",
+            )
+            .build()
+    }
+
+    private fun ensureBitmap(width: Int, height: Int, bpp: Int) {
+        if (width <= 0 || height <= 0) return
+        synchronized(bitmapLock) {
+            val current = mutableBitmap.value
+            if (current != null && current.width == width && current.height == height) return
+            val config = if (bpp > 16) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+            mutableBitmap.value = Bitmap.createBitmap(width, height, config)
+            mutableFrameVersion.value += 1L
+        }
+    }
+
+    private fun handleCertificate(prompt: CertificatePrompt): Int {
+        val key = "${prompt.host}:${prompt.port}"
+        val stored = certPrefs.getString(key, null)
+        if (!prompt.changed && stored == prompt.fingerprint) return 1
+        return synchronized(certLock) {
+            certAccepted = null
+            mutableCertPrompt.value = prompt
+            val deadline = System.currentTimeMillis() + CERT_PROMPT_TIMEOUT_MS
+            while (certAccepted == null) {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) break
+                certLock.wait(remaining)
+            }
+            val accepted = certAccepted == true
+            mutableCertPrompt.value = null
+            if (accepted) {
+                certPrefs.edit().putString(key, prompt.fingerprint).apply()
+            }
+            if (accepted) 1 else 0
+        }
+    }
+
+    private companion object {
+        const val CERT_PREFS = "certificates"
+        const val CERT_PROMPT_TIMEOUT_MS = 120_000L
+        const val PTR_LEFT = 0x1000
+        const val PTR_RIGHT = 0x2000
+        const val PTR_MIDDLE = 0x4000
+        const val PTR_DOWN = 0x8000
+        const val PTR_MOVE = 0x0800
+        const val PTR_WHEEL = 0x0200
+        const val PTR_WHEEL_NEGATIVE = 0x0100
+        const val WHEEL_NOTCH = 120
+    }
+}

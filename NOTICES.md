@@ -4,9 +4,13 @@ Neste momento, este repositório não contém código de terceiros no aplicativo
 
 Antes de qualquer biblioteca de terceiros entrar no código do aplicativo, cada entrada abaixo será completada com nome, versão exata, licença integral ou endereço oficial do texto dela, e o modo de inclusão.
 
-Candidatos em avaliação na prova de motor de protocolo:
+Motor de protocolo incluído como submódulo Git:
 
-1. FreeRDP, cliente RDP aberto sob a licença Apache 2.0, com partes sob outras licenças indicadas no projeto dele.
-2. IronRDP, implementação em Rust sob licenças Apache 2.0 e MIT conforme cada crate.
+1. FreeRDP, na revisão `74a9473ea57bbd33928b28c688ccda69aa4254df`, sob Apache License 2.0. Arquivos da camada Android do projeto trazem cabeçalhos Mozilla Public License 2.0, preservados nos arquivos originais do submódulo.
+2. OpenSSL, compilado pelo sistema de dependências do FreeRDP na configuração mínima, sob Apache License 2.0.
+3. cJSON, compilado na configuração mínima, sob licença MIT.
+4. uriparser, compilado na configuração mínima, sob sua licença indicada no projeto dele.
+
+Os textos integrais de cada licença acompanham as fontes no submódulo e nas dependências baixadas na compilação.
 
 Bibliotecas padrão do Android, como AndroidX e Jetpack Compose, também serão listadas aqui com as licenças delas quando entrarem nas dependências do aplicativo.

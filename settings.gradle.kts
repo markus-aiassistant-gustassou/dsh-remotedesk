@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "dsh-remotedesk"
 include(":app")
+include(":freeRDPCore")
+project(":freeRDPCore").projectDir =
+    file("third_party/FreeRDP/client/Android/Studio/freeRDPCore")
