@@ -1,33 +1,27 @@
-# dsh-rd-windows
+# dsh-remotedesk
 
-Notas de engenharia reversa fiel do Windows App para Android, pacote `com.microsoft.rdc.androidx`, versão `11.0.26101.14394`.
+Cliente aberto de Área de Trabalho Remota para Android, escrito do zero pela nossa equipe, sob a licença MIT no nosso código.
 
-Este repositório guarda a especificação reconstruída a partir do pacote público do aplicativo e os programas pequenos que geraram os inventários. O objetivo da fase registrada aqui foi entender o aplicativo com a fidelidade mais alta que a evidência permite, antes de qualquer implementação nova.
+A primeira versão conecta direto em um PC Windows comum, pela rede local ou pelo Tailscale, sem conta Microsoft, sem Azure e sem gateway. O projeto nasceu de uma especificação comportamental construída por engenharia reversa em ambiente de pesquisa, e o aplicativo é uma reimplementação limpa a partir dessa especificação.
 
-## O que está aqui
+## Estrutura do repositório
 
-1. `docs/ESPECIFICACAO-FIEL.md` é o documento consolidado da fase.
-2. `docs/00-procedencia.md` registra hashes, cadeia de obtenção e assinatura declarada.
-3. `docs/01-inventario.md` traz manifesto, permissões, bibliotecas, pacotes de código, textos por idioma e erros de descompilação, gerado por script.
-4. `docs/02-fluxos.md` reconstrói abertura, login, feed, edição de conexão, arquivo rdp, sessão e serviço de permanência.
-5. `docs/03-dados-seguranca.md` descreve o banco local, a criptografia de senha guardada, a detecção de root e a superfície exportada.
-6. `docs/04-nativo.md` e `docs/04-nativo-jni-java.md` mapeiam a biblioteca nativa principal e a fronteira JNI.
-7. `docs/05-desconhecidos-backlog.md` registra o que continua desconhecido e separa personalizações futuras por camada.
-8. `scripts/` guarda os programas de inventário usados na investigação, sem caminhos de máquina.
+1. `app/` guarda o aplicativo Android em Kotlin e Jetpack Compose.
+2. `research/` guarda as notas da fase fiel de estudo sobre o aplicativo de referência, com hashes e inventários reproduzíveis.
+3. `scripts/research/` guarda os programas pequenos que geraram os inventários da fase de estudo.
 
-## O que não está aqui
+## Limites de origem
 
-1. O APK do Windows App não está neste repositório.
-2. Código descompilado, smali, bibliotecas nativas e despejos de textos do binário também não estão aqui.
-3. Os arquivos acima são material da Microsoft Corporation e foram usados somente para análise local e pessoal. Este repositório guarda apenas as nossas notas, hashes de identificação e programas próprios de inventário.
+1. Nenhum código, texto, imagem, ícone ou nome de classe de produto de terceiro entra no código do aplicativo.
+2. A pasta `research/` existe como registro de estudo. Ela descreve comportamentos observados e aponta as fontes com arquivo e linha, sem copiar o código estudado.
+3. O APK estudado, o código descompilado e as bibliotecas nativas dele não estão neste repositório.
 
-## Como reproduzir os inventários
+## Licenças
 
-1. Obtenha uma cópia legítima do pacote Android do Windows App e descompile com o JADX em uma pasta sua.
-2. Rode `python3 scripts/listar-apk.py caminho/do/aplicativo.apk`.
-3. Rode `python3 scripts/gerar-inventario.py caminho/do/aplicativo.apk caminho/jadx-out caminho/saida.md`.
-4. Confira o SHA256 antes de comparar qualquer número. O valor congelado desta investigação está em `docs/hashes.txt`.
+1. O código escrito por nós está sob a licença MIT, no arquivo `LICENSE`.
+2. Bibliotecas de terceiros mantêm as licenças delas, listadas em `NOTICES.md`.
+3. Nenhuma biblioteca de terceiro entra no código do aplicativo antes de a licença dela aparecer nos avisos.
 
 ## Estado
 
-A fase fiel está concluída com análise estática. A observação do aplicativo rodando no aparelho continua pendente de uma etapa separada, com o aplicativo oficial instalado pelo dono do aparelho e login feito em mãos próprias.
+Fase de pesquisa concluída com análise estática. A construção do aplicativo está em andamento, começando pela base Android e pela prova do motor de protocolo aberto.

@@ -6,4 +6,14 @@ apktool-out/
 apktool-res/
 apktool-full/
 fidelity/native/
+third_party/*-src/
+!third_party/.gitkeep
 __pycache__/
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
