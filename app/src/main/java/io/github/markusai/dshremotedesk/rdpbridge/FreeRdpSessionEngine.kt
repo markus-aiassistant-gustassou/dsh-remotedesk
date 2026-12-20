@@ -5,12 +5,17 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.system.Os
+import android.util.Log
 import com.freerdp.freerdpcore.application.GlobalApp
 import com.freerdp.freerdpcore.application.SessionState
 import com.freerdp.freerdpcore.services.LibFreeRDP
 import io.github.markusai.dshremotedesk.model.ConnectionProfile
+import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +43,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     override val certificatePrompt: StateFlow<CertificatePrompt?> = mutableCertPrompt.asStateFlow()
 
     private val instance = AtomicLong(0L)
+    private val terminalLatch = AtomicReference<CountDownLatch?>(null)
     private val userDisconnecting = AtomicBoolean(false)
     private val bitmapLock = Object()
     private val certLock = Object()
@@ -52,7 +58,18 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     private var certAccepted: Boolean? = null
 
     init {
+        prepareNativeHome()
         LibFreeRDP.setEventListener(this)
+    }
+
+    private fun prepareNativeHome() {
+        val configHome = File(appContext.filesDir, ".config").apply { mkdirs() }
+        File(configHome, "freerdp").mkdirs()
+        File(configHome, "FreeRDP").mkdirs()
+        runCatching {
+            Os.setenv("HOME", appContext.filesDir.absolutePath, true)
+            Os.setenv("XDG_CONFIG_HOME", configHome.absolutePath, true)
+        }
     }
 
     override fun connect(profile: ConnectionProfile, plaintextPassword: String) {
@@ -65,6 +82,8 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             status = SessionStatus.CONNECTING,
             profileId = profile.id,
         )
+        val latch = CountDownLatch(1)
+        terminalLatch.set(latch)
         val thread = Thread(
             {
                 var inst = 0L
@@ -74,8 +93,21 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                     inst = session.instance
                     instance.set(inst)
                     session.setUIEventListener(this)
-                    session.connect(appContext)
+                    val uri = buildUri(profile, plaintextPassword)
+                    val parsed = LibFreeRDP.setConnectionInfo(appContext, inst, uri)
+                    Log.i(
+                        LOG_TAG,
+                        "parse=$parsed authority=${uri.authority} params=${uri.queryParameterNames}",
+                    )
+                    val connected = LibFreeRDP.connect(inst)
+                    Log.i(LOG_TAG, "connect=$connected")
+                    if (connected) {
+                        latch.await()
+                    } else {
+                        latch.countDown()
+                    }
                 } catch (e: Exception) {
+                    Log.e(LOG_TAG, "connect failed", e)
                     if (!userDisconnecting.get()) {
                         mutableState.value = SessionUiState(
                             status = SessionStatus.FAILED,
@@ -84,6 +116,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                         )
                     }
                 } finally {
+                    terminalLatch.compareAndSet(latch, null)
                     if (inst != 0L) {
                         GlobalApp.freeSession(inst)
                         instance.set(0L)
@@ -103,7 +136,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         val inst = instance.get()
         if (inst != 0L) {
             try {
-                LibFreeRDP.disconnect(inst)
+                LibFreeRDP.cancelConnection(inst)
             } catch (e: Exception) {
                 // A rotina de conexão relata o estado final.
             }
@@ -192,6 +225,9 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                 profileId = currentProfile?.id,
             )
         }
+        if (instance == this.instance.get()) {
+            terminalLatch.get()?.countDown()
+        }
     }
 
     override fun OnDisconnecting(instance: Long) = Unit
@@ -202,6 +238,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                 status = SessionStatus.DISCONNECTED,
                 profileId = currentProfile?.id,
             )
+            terminalLatch.get()?.countDown()
         }
     }
 
@@ -335,15 +372,20 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             .scheme("freerdp")
             .authority(authority)
             .appendQueryParameter("u", profile.username)
-            .appendQueryParameter("p", plaintextPassword)
             .apply {
+                if (plaintextPassword.isNotEmpty()) appendQueryParameter("p", plaintextPassword)
                 if (profile.domain.isNotBlank()) appendQueryParameter("d", profile.domain)
             }
             .appendQueryParameter("size", "${width}x${height}")
             .appendQueryParameter("bpp", "32")
-            .appendQueryParameter("sec", "nla")
             .appendQueryParameter("clipboard", if (profile.clipboardEnabled) "+" else "-")
             .appendQueryParameter("network", "auto")
+            .appendQueryParameter(
+                "tune",
+                "FreeRDP_ConfigPath:${configDir().absolutePath}," +
+                    "FreeRDP_LicenseStorePath:${licenseStoreDir().absolutePath}",
+            )
+            .appendQueryParameter("log-level", "INFO")
             .appendQueryParameter("rfx", "")
             .appendQueryParameter(
                 "gfx",
@@ -351,6 +393,12 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             )
             .build()
     }
+
+    private fun configDir(): File =
+        File(appContext.filesDir, ".config/freerdp").apply { mkdirs() }
+
+    private fun licenseStoreDir(): File =
+        File(configDir(), "licenses").apply { mkdirs() }
 
     private fun ensureBitmap(width: Int, height: Int, bpp: Int) {
         if (width <= 0 || height <= 0) return
@@ -386,6 +434,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     }
 
     private companion object {
+        const val LOG_TAG = "RemoteDeskBridge"
         const val CERT_PREFS = "certificates"
         const val CERT_PROMPT_TIMEOUT_MS = 120_000L
         const val PTR_LEFT = 0x1000

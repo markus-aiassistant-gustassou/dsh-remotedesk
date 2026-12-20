@@ -25,12 +25,14 @@ O motor principal é o FreeRDP, cliente RDP aberto mantido pela comunidade, usad
 6. Entrada: mouse e toque viram eventos de ponteiro com coordenadas no espaço do servidor. Tecla física vira evento de tecla com código virtual e texto unicode quando a tecla produz caractere. Texto digitado pelo teclado em tela entra como unicode, com o código da tecla junto para os atalhos funcionarem.
 7. Área de transferência: texto remoto atualiza a área de transferência do Android quando a opção da conexão está ligada. Texto local novo é enviado ao servidor pela porta de clipboard.
 8. Liberar: desconectar primeiro, esperar um instante o fim da rotina, e só então liberar a instância. A liberação é idempotente no nosso lado.
+9. Contorno de configuração: com a configuração mínima arm64, o cliente de referência chega à conexão sem o caminho de configuração preenchido e sem o caminho do armazenamento de licenças, o que derruba a sessão logo no início do núcleo. A nossa ponte aponta os dois caminhos para dentro do diretório privado do aplicativo pelo mecanismo público de ajuste de opções do próprio cliente, antes de conectar.
+10. Ciclo de vida da rotina: a chamada de conectar da biblioteca retorna logo depois de subir a rotina nativa dela, não no fim da sessão. A nossa rotina de conexão fica bloqueada esperando o evento terminal de desconexão ou de falha, e só depois libera a instância. Sem essa espera, a liberação antecipada derruba o contexto por baixo da rotina nativa.
 
 ## Certificado do servidor
 
 1. Na primeira conexão a um hospedeiro, a verificação mostra hospedeiro, porta, assunto, emissor e impressão digital, e pede aceite explícito.
 2. A impressão aceita fica guardada por hospedeiro e porta. Mudança posterior de impressão exige aceite novo, com a impressão antiga mostrada ao lado.
-3. O código de retorno exato esperado pelo motor será confirmado no teste com servidor real, porque a API pública do cliente de referência expõe esse retorno em dois sentidos de leitura. O nosso teste de aceite inclui rejeitar uma impressão nova e confirmar que a sessão não abre.
+3. Confirmado no teste com servidor local: retornar 1 aceita a impressão e a conexão prossegue, e a impressão aceita fica guardada por hospedeiro e porta para não perguntar de novo.
 
 ## Licenças envolvidas
 

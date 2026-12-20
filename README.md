@@ -24,4 +24,11 @@ A primeira versão conecta direto em um PC Windows comum, pela rede local ou pel
 
 ## Estado
 
-Fase de pesquisa concluída com análise estática. A construção do aplicativo está em andamento, começando pela base Android e pela prova do motor de protocolo aberto.
+Primeira versão funcional direta montada e provada contra um servidor RDP local de teste: conectar, confirmar certificado, receber o quadro remoto, tocar na área remota e desconectar sem travar.
+
+Limitações atuais desta versão:
+
+1. Somente arm64.
+2. Somente conexão direta a um PC, sem conta Microsoft, sem Azure e sem gateway.
+3. Áudio, microfone, câmera, impressão e vários monitores ainda não estão ligados.
+4. O teste contra o PC real do mantenedor ainda é manual, com as credenciais digitadas por ele no aparelho.
