@@ -4,14 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import io.github.markusai.dshremotedesk.model.TouchMode
 import io.github.markusai.dshremotedesk.rdpbridge.PointerAction
 import kotlin.math.abs
@@ -23,6 +26,8 @@ class RemoteSurfaceView(context: Context) : View(context) {
     var onPointer: ((Int, Int, PointerAction) -> Unit)? = null
     var onTextInput: ((String) -> Unit)? = null
     var onSpecialKey: ((Int, Boolean) -> Unit)? = null
+    var onSizeMeasured: ((Int, Int) -> Unit)? = null
+    var onUserInteraction: (() -> Unit)? = null
 
     var touchMode: TouchMode = TouchMode.POINTER
         set(value) {
@@ -34,6 +39,18 @@ class RemoteSurfaceView(context: Context) : View(context) {
 
     private var bitmap: Bitmap? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val destRect = RectF()
+    private val dirtyRect = Rect()
+    private var pendingMoveX = 0
+    private var pendingMoveY = 0
+    private var hasPendingMove = false
+    private var moveCallbackScheduled = false
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            moveCallbackScheduled = false
+            dispatchPendingMove()
+        }
+    }
 
     private var fitScale = 1f
     private var zoom = 1f
@@ -66,17 +83,16 @@ class RemoteSurfaceView(context: Context) : View(context) {
 
     init {
         isFocusableInTouchMode = true
+        // Preto fixo e documentado: é a cor das faixas ao redor da área remota.
         setBackgroundColor(android.graphics.Color.BLACK)
     }
 
     fun setBitmap(newBitmap: Bitmap?) {
-        val changed = bitmap !== newBitmap
+        if (bitmap === newBitmap) return
         bitmap = newBitmap
-        if (changed) {
-            updateTransform()
-            cursorX = remoteWidth() / 2f
-            cursorY = remoteHeight() / 2f
-        }
+        updateTransform()
+        cursorX = remoteWidth() / 2f
+        cursorY = remoteHeight() / 2f
         invalidate()
     }
 
@@ -87,18 +103,53 @@ class RemoteSurfaceView(context: Context) : View(context) {
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         updateTransform()
+        if (width > 0 && height > 0) onSizeMeasured?.invoke(width, height)
+    }
+
+    fun showKeyboard() {
+        requestFocus()
+        val manager = context.getSystemService(InputMethodManager::class.java) ?: return
+        manager.restartInput(this)
+        manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun invalidateFrame(remoteDirty: Rect?) {
+        val image = bitmap
+        if (image == null || remoteDirty == null || remoteDirty.isEmpty) {
+            invalidate()
+            return
+        }
+        val s = scale()
+        if (s <= 0f) {
+            invalidate()
+            return
+        }
+        dirtyRect.set(
+            (offsetX + remoteDirty.left * s).toInt() - 2,
+            (offsetY + remoteDirty.top * s).toInt() - 2,
+            (offsetX + remoteDirty.right * s).toInt() + 2,
+            (offsetY + remoteDirty.bottom * s).toInt() + 2,
+        )
+        dirtyRect.intersect(0, 0, width, height)
+        if (dirtyRect.isEmpty) return
+        if (dirtyRect.width() >= width && dirtyRect.height() >= height) {
+            invalidate()
+        } else {
+            invalidate(dirtyRect)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val image = bitmap ?: return
-        val dest = RectF(offsetX, offsetY, offsetX + image.width * scale(), offsetY + image.height * scale())
-        canvas.drawBitmap(image, null, dest, paint)
+        destRect.set(offsetX, offsetY, offsetX + image.width * scale(), offsetY + image.height * scale())
+        canvas.drawBitmap(image, null, destRect, paint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onUserInteraction?.invoke()
                 requestFocus()
                 downTimeMs = SystemClock.uptimeMillis()
                 downX = event.x
@@ -124,6 +175,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
                 removeCallbacks(longPressRunnable)
                 if (event.actionIndex == 1) {
                     if (leftButtonDown) {
+                        flushPendingMove()
                         onPointer?.invoke(
                             cursorX.roundToInt(),
                             cursorY.roundToInt(),
@@ -148,6 +200,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_MOVE -> {
+                onUserInteraction?.invoke()
                 if (event.pointerCount >= 2 && pinching) {
                     val distance = pointerDistance(event)
                     if (pinchDistance > 0f) {
@@ -170,13 +223,13 @@ class RemoteSurfaceView(context: Context) : View(context) {
                     val remote = toRemote(event.x, event.y)
                     cursorX = remote.first
                     cursorY = remote.second
-                    onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.MOVE)
+                    queuePendingMove(remote.first.roundToInt(), remote.second.roundToInt())
                 } else {
                     val dx = (event.x - lastTouchX) * TOUCHPAD_SENSITIVITY
                     val dy = (event.y - lastTouchY) * TOUCHPAD_SENSITIVITY
                     cursorX = (cursorX + dx).coerceIn(0f, remoteWidth().coerceAtLeast(1).toFloat())
                     cursorY = (cursorY + dy).coerceIn(0f, remoteHeight().coerceAtLeast(1).toFloat())
-                    onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.MOVE)
+                    queuePendingMove(cursorX.roundToInt(), cursorY.roundToInt())
                     invalidate()
                 }
                 lastTouchX = event.x
@@ -191,6 +244,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
 
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPressRunnable)
+                flushPendingMove()
                 val duration = SystemClock.uptimeMillis() - downTimeMs
                 val moved = hypot(event.x - downX, event.y - downY)
                 when {
@@ -210,6 +264,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressRunnable)
+                flushPendingMove()
                 if (leftButtonDown) {
                     onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_UP)
                 }
@@ -261,6 +316,30 @@ class RemoteSurfaceView(context: Context) : View(context) {
                 return true
             }
         }
+    }
+
+    private fun queuePendingMove(x: Int, y: Int) {
+        pendingMoveX = x
+        pendingMoveY = y
+        hasPendingMove = true
+        if (!moveCallbackScheduled) {
+            moveCallbackScheduled = true
+            Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun dispatchPendingMove() {
+        if (!hasPendingMove) return
+        hasPendingMove = false
+        onPointer?.invoke(pendingMoveX, pendingMoveY, PointerAction.MOVE)
+    }
+
+    private fun flushPendingMove() {
+        if (moveCallbackScheduled) {
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            moveCallbackScheduled = false
+        }
+        dispatchPendingMove()
     }
 
     private fun scale(): Float = fitScale * zoom

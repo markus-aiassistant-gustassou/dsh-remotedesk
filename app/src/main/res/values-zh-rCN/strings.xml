@@ -53,5 +53,9 @@
     <string name="certificate_old_fingerprint">旧指纹：%1$s</string>
     <string name="certificate_accept">信任并连接</string>
     <string name="certificate_reject">拒绝</string>
+    <string name="show_password">显示密码</string>
+    <string name="hide_password">隐藏密码</string>
+    <string name="show_keyboard">显示键盘</string>
+    <string name="certificate_body_warning">信任前，请与计算机管理员显示的指纹进行核对。</string>
     <string name="keyboard_label">键盘</string>
 </resources>

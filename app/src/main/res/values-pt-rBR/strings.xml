@@ -53,5 +53,9 @@
     <string name="certificate_old_fingerprint">Impressão digital anterior: %1$s</string>
     <string name="certificate_accept">Confiar e conectar</string>
     <string name="certificate_reject">Rejeitar</string>
+    <string name="show_password">Mostrar senha</string>
+    <string name="hide_password">Ocultar senha</string>
+    <string name="show_keyboard">Mostrar teclado</string>
+    <string name="certificate_body_warning">Compare a impressão digital com a mostrada pelo administrador do computador antes de confiar.</string>
     <string name="keyboard_label">Teclado</string>
 </resources>

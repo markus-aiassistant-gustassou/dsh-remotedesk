@@ -53,5 +53,9 @@
     <string name="certificate_old_fingerprint">Huella digital anterior: %1$s</string>
     <string name="certificate_accept">Confiar y conectar</string>
     <string name="certificate_reject">Rechazar</string>
+    <string name="show_password">Mostrar contraseña</string>
+    <string name="hide_password">Ocultar contraseña</string>
+    <string name="show_keyboard">Mostrar teclado</string>
+    <string name="certificate_body_warning">Compara la huella digital con la mostrada por el administrador del equipo antes de confiar.</string>
     <string name="keyboard_label">Teclado</string>
 </resources>

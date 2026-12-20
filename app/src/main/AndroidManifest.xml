@@ -32,6 +32,7 @@
         android:theme="@style/Theme.DshRemoteDesk">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
             android:theme="@style/Theme.DshRemoteDesk">
             <intent-filter>

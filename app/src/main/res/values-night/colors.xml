@@ -13,4 +13,21 @@
     <color name="dsh_error">#F2B8B5</color>
     <color name="dsh_error_container">#8C1D18</color>
     <color name="dsh_on_error_container">#F9DEDC</color>
+    <color name="dsh_secondary">#C3C9D4</color>
+    <color name="dsh_on_secondary">#222833</color>
+    <color name="dsh_secondary_container">#3A4250</color>
+    <color name="dsh_on_secondary_container">#DFE5EC</color>
+    <color name="dsh_tertiary">#7BD8CC</color>
+    <color name="dsh_on_tertiary">#07332E</color>
+    <color name="dsh_tertiary_container">#11463F</color>
+    <color name="dsh_on_tertiary_container">#A9E8DD</color>
+    <color name="dsh_surface_container_lowest">#0B1220</color>
+    <color name="dsh_surface_container_low">#1B2432</color>
+    <color name="dsh_surface_container">#232E3F</color>
+    <color name="dsh_surface_container_high">#2E3A4E</color>
+    <color name="dsh_surface_container_highest">#3A475E</color>
+    <color name="dsh_outline_variant">#46536A</color>
+    <color name="dsh_inverse_surface">#E8EDF3</color>
+    <color name="dsh_on_inverse_surface">#1F2937</color>
+    <color name="dsh_scrim">#000000</color>
 </resources>

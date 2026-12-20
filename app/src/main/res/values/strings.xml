@@ -53,5 +53,9 @@
     <string name="certificate_old_fingerprint">Previous fingerprint: %1$s</string>
     <string name="certificate_accept">Trust and connect</string>
     <string name="certificate_reject">Reject</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="show_keyboard">Show keyboard</string>
+    <string name="certificate_body_warning">Compare the fingerprint with the one shown by the computer administrator before trusting it.</string>
     <string name="keyboard_label">Keyboard</string>
 </resources>

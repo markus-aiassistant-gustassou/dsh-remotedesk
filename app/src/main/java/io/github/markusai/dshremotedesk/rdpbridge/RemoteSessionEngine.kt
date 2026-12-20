@@ -57,7 +57,12 @@ interface RemoteSessionEngine {
 
     val certificatePrompt: StateFlow<CertificatePrompt?>
 
-    fun connect(profile: ConnectionProfile, plaintextPassword: String)
+    fun connect(
+        profile: ConnectionProfile,
+        plaintextPassword: String,
+        initialWidth: Int = 0,
+        initialHeight: Int = 0,
+    )
 
     fun disconnect()
 
@@ -91,7 +96,12 @@ class UnavailableSessionEngine : RemoteSessionEngine {
 
     override val certificatePrompt: StateFlow<CertificatePrompt?> = MutableStateFlow(null)
 
-    override fun connect(profile: ConnectionProfile, plaintextPassword: String) {
+    override fun connect(
+        profile: ConnectionProfile,
+        plaintextPassword: String,
+        initialWidth: Int,
+        initialHeight: Int,
+    ) {
         mutableState.value = SessionUiState(
             status = SessionStatus.FAILED,
             error = SessionError.ENGINE_NOT_READY,

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.system.Os
 import android.util.Log
@@ -11,6 +12,7 @@ import com.freerdp.freerdpcore.application.GlobalApp
 import com.freerdp.freerdpcore.application.SessionState
 import com.freerdp.freerdpcore.services.LibFreeRDP
 import io.github.markusai.dshremotedesk.model.ConnectionProfile
+import io.github.markusai.dshremotedesk.model.SessionSizePolicy
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,6 +59,8 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     @Volatile private var currentProfile: ConnectionProfile? = null
     private var certAccepted: Boolean? = null
 
+    @Volatile var onFrameUpdated: ((Rect) -> Unit)? = null
+
     init {
         prepareNativeHome()
         LibFreeRDP.setEventListener(this)
@@ -72,7 +76,12 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         }
     }
 
-    override fun connect(profile: ConnectionProfile, plaintextPassword: String) {
+    override fun connect(
+        profile: ConnectionProfile,
+        plaintextPassword: String,
+        initialWidth: Int,
+        initialHeight: Int,
+    ) {
         if (instance.get() != 0L) return
         currentProfile = profile
         currentPassword = plaintextPassword
@@ -88,12 +97,12 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             {
                 var inst = 0L
                 try {
-                    val session = GlobalApp.createSession(buildUri(profile, plaintextPassword), appContext)
+                    val uri = buildUri(profile, plaintextPassword, initialWidth, initialHeight)
+                    val session = GlobalApp.createSession(uri, appContext)
                     sessionState = session
                     inst = session.instance
                     instance.set(inst)
                     session.setUIEventListener(this)
-                    val uri = buildUri(profile, plaintextPassword)
                     val parsed = LibFreeRDP.setConnectionInfo(appContext, inst, uri)
                     Log.i(
                         LOG_TAG,
@@ -318,6 +327,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             val bitmap = mutableBitmap.value ?: return
             if (LibFreeRDP.updateGraphics(inst, bitmap, x, y, width, height)) {
                 mutableFrameVersion.value += 1L
+                onFrameUpdated?.invoke(Rect(x, y, x + width, y + height))
             }
         }
     }
@@ -355,9 +365,18 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
 
     override fun OnRailMonitoredDesktop(windowIds: LongArray, activeWindowId: Long) = Unit
 
-    private fun buildUri(profile: ConnectionProfile, plaintextPassword: String): Uri {
-        val metrics = appContext.resources.displayMetrics
-        val (width, height) = profile.targetSize(metrics.widthPixels, metrics.heightPixels)
+    private fun buildUri(
+        profile: ConnectionProfile,
+        plaintextPassword: String,
+        initialWidth: Int,
+        initialHeight: Int,
+    ): Uri {
+        val (width, height) = if (initialWidth > 0 && initialHeight > 0) {
+            SessionSizePolicy.sizeFor(profile.resolutionMode, initialWidth, initialHeight)
+        } else {
+            val metrics = appContext.resources.displayMetrics
+            profile.targetSize(metrics.widthPixels, metrics.heightPixels)
+        }
         val hostForAuthority = if (profile.host.contains(":") && !profile.host.startsWith("[")) {
             "[${profile.host}]"
         } else {

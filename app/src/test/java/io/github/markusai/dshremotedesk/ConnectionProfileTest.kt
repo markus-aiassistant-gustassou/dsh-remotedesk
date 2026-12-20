@@ -65,7 +65,7 @@ class ConnectionProfileTest {
         )
         val fixed = auto.copy(resolutionMode = ResolutionMode.FIXED_720P)
 
-        assertEquals(2400 to 1080, auto.targetSize(2400, 1080))
+        assertEquals(1920 to 864, auto.targetSize(2400, 1080))
         assertEquals(1280 to 720, fixed.targetSize(2400, 1080))
         assertEquals(320 to 240, auto.targetSize(10, 10))
     }

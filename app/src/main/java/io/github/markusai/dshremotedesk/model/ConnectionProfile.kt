@@ -45,11 +45,7 @@ data class ConnectionProfile(
     }
 
     fun targetSize(deviceWidth: Int, deviceHeight: Int): Pair<Int, Int> =
-        when (resolutionMode) {
-            ResolutionMode.AUTO -> deviceWidth.coerceAtLeast(320) to deviceHeight.coerceAtLeast(240)
-            ResolutionMode.FIXED_1080P -> 1920 to 1080
-            ResolutionMode.FIXED_720P -> 1280 to 720
-        }
+        SessionSizePolicy.sizeFor(resolutionMode, deviceWidth, deviceHeight)
 
     companion object {
         const val DEFAULT_PORT = 3389
