@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dsh_window_background_night">#111827</color>
+    <color name="dsh_primary">#93C5FD</color>
+    <color name="dsh_on_primary">#172554</color>
+    <color name="dsh_primary_container">#1E3A8A</color>
+    <color name="dsh_on_primary_container">#DBEAFE</color>
+    <color name="dsh_surface">#111827</color>
+    <color name="dsh_on_surface">#F9FAFB</color>
+    <color name="dsh_surface_variant">#1F2937</color>
+    <color name="dsh_on_surface_variant">#D1D5DB</color>
+    <color name="dsh_outline">#6B7280</color>
+    <color name="dsh_error">#F2B8B5</color>
+    <color name="dsh_error_container">#8C1D18</color>
+    <color name="dsh_on_error_container">#F9DEDC</color>
+</resources>
