@@ -1,0 +1,8 @@
+103276548 com.microsoft.rdc.androidx-11.0.26101.14394.apk
+md5 02985e66c3b5946414120dffcf48e945
+sha256 930d9f512a36a395f0f66478756be277091fb3ea0608451fae5f4ee812e29e4a
+package com.microsoft.rdc.androidx
+versionName 11.0.26101.14394
+versionCode 214394
+certificate_sha256 802477238a2158846843af80d7fc823d366caa3d0f26f96da4f8e22e85f1d2f5
+certificate_serial 52378F53

@@ -1,0 +1,9 @@
+*.apk
+*.dex
+*.so
+jadx-out/
+apktool-out/
+apktool-res/
+apktool-full/
+fidelity/native/
+__pycache__/
