@@ -15,9 +15,11 @@ class AesGcmCipher(
     private val keyProvider: () -> SecretKey,
 ) {
     fun encrypt(plaintext: ByteArray): ByteArray {
-        val iv = ByteArray(IV_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
+        // Sem IV do chamador: chaves da Keystore Android exigem IV aleatório
+        // gerado pela própria operação de cifragem.
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, keyProvider(), GCMParameterSpec(TAG_SIZE_BITS, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, keyProvider())
+        val iv = cipher.iv ?: ByteArray(IV_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
         return iv + cipher.doFinal(plaintext)
     }
 

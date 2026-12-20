@@ -41,10 +41,14 @@ class SharedPreferencesConnectionStore(
     override fun save(profile: ConnectionProfile, plaintextPassword: String?): Boolean {
         val current = loadAll().toMutableList()
         val existing = current.firstOrNull { it.id == profile.id }
-        val ciphertext = when {
-            !plaintextPassword.isNullOrEmpty() -> passwordCipher.encrypt(plaintextPassword)
-            existing != null -> existing.passwordCiphertext
-            else -> profile.passwordCiphertext
+        val ciphertext = try {
+            when {
+                !plaintextPassword.isNullOrEmpty() -> passwordCipher.encrypt(plaintextPassword)
+                existing != null -> existing.passwordCiphertext
+                else -> profile.passwordCiphertext
+            }
+        } catch (e: Exception) {
+            return false
         }
         val toStore = profile.copy(passwordCiphertext = ciphertext)
         val position = current.indexOfFirst { it.id == profile.id }
