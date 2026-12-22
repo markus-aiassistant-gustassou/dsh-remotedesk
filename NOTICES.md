@@ -10,6 +10,7 @@ Motor de protocolo incluído como submódulo Git:
 2. OpenSSL, compilado pelo sistema de dependências do FreeRDP na configuração mínima, sob Apache License 2.0.
 3. cJSON, compilado na configuração mínima, sob licença MIT.
 4. uriparser, compilado na configuração mínima, sob sua licença indicada no projeto dele.
+5. OpenH264, biblioteca pré compilada para arm64 que acompanha o cliente Android do FreeRDP no submódulo, sob licença BSD de 2 cláusulas com concessão de patente nos termos do projeto OpenH264, criado pela Cisco e contribuidores. O uso continua condicionado aos termos de patente daquele projeto, e o texto integral acompanha a fonte dele.
 
 Os textos integrais de cada licença acompanham as fontes no submódulo e nas dependências baixadas na compilação.
 

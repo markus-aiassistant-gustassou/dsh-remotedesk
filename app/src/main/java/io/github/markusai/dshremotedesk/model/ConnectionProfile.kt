@@ -27,6 +27,8 @@ data class ConnectionProfile(
     val domain: String = "",
     val passwordCiphertext: String = "",
     val clipboardEnabled: Boolean = true,
+    val soundEnabled: Boolean = false,
+    val microphoneEnabled: Boolean = false,
     val touchMode: TouchMode = TouchMode.POINTER,
     val resolutionMode: ResolutionMode = ResolutionMode.AUTO,
 ) {

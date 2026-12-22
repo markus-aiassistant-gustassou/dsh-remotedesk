@@ -80,6 +80,8 @@ class SharedPreferencesConnectionStore(
         put("domain", domain)
         put("passwordCiphertext", passwordCiphertext)
         put("clipboardEnabled", clipboardEnabled)
+        put("soundEnabled", soundEnabled)
+        put("microphoneEnabled", microphoneEnabled)
         put("touchMode", touchMode.name)
         put("resolutionMode", resolutionMode.name)
     }
@@ -93,6 +95,8 @@ class SharedPreferencesConnectionStore(
         domain = optString("domain"),
         passwordCiphertext = optString("passwordCiphertext"),
         clipboardEnabled = optBoolean("clipboardEnabled", true),
+        soundEnabled = optBoolean("soundEnabled", false),
+        microphoneEnabled = optBoolean("microphoneEnabled", false),
         touchMode = runCatching { TouchMode.valueOf(optString("touchMode")) }
             .getOrDefault(TouchMode.POINTER),
         resolutionMode = runCatching { ResolutionMode.valueOf(optString("resolutionMode")) }

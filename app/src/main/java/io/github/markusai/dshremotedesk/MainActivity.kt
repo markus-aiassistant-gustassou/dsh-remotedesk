@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import io.github.markusai.dshremotedesk.data.AppSettings
+import io.github.markusai.dshremotedesk.data.SharedPreferencesAppSettingsStore
 import io.github.markusai.dshremotedesk.data.SharedPreferencesConnectionStore
 import io.github.markusai.dshremotedesk.model.ConnectionProfile
 import io.github.markusai.dshremotedesk.rdpbridge.FreeRdpSessionEngine
@@ -23,11 +25,14 @@ import io.github.markusai.dshremotedesk.ui.ConnectionEditScreen
 import io.github.markusai.dshremotedesk.ui.ConnectionsScreen
 import io.github.markusai.dshremotedesk.ui.DshRemoteDeskTheme
 import io.github.markusai.dshremotedesk.ui.SessionScreen
+import io.github.markusai.dshremotedesk.ui.SettingsScreen
 
 private sealed interface Screen {
     data object List : Screen
 
     data class Edit(val profile: ConnectionProfile?) : Screen
+
+    data object Settings : Screen
 
     data class Session(val profile: ConnectionProfile, val plaintextPassword: String) : Screen
 }
@@ -35,6 +40,7 @@ private sealed interface Screen {
 class MainActivity : ComponentActivity() {
     private lateinit var passwordCipher: PasswordCipher
     private lateinit var store: SharedPreferencesConnectionStore
+    private lateinit var settingsStore: SharedPreferencesAppSettingsStore
     private lateinit var engine: RemoteSessionEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +48,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         passwordCipher = AndroidKeystorePasswordCipher.create()
         store = SharedPreferencesConnectionStore(this, passwordCipher)
+        settingsStore = SharedPreferencesAppSettingsStore(this)
         engine = try {
             FreeRdpSessionEngine(this)
         } catch (e: LinkageError) {
@@ -54,6 +61,8 @@ class MainActivity : ComponentActivity() {
                     onSave = { profile, plainPassword -> store.save(profile, plainPassword) },
                     onDelete = { id -> store.delete(id) },
                     decryptPassword = { stored -> passwordCipher.decrypt(stored) },
+                    initialSettings = settingsStore.load(),
+                    onSaveSettings = { saved -> settingsStore.save(saved) },
                     engine = engine,
                 )
             }
@@ -81,9 +90,12 @@ private fun AppRoot(
     onSave: (ConnectionProfile, String?) -> Boolean,
     onDelete: (String) -> Boolean,
     decryptPassword: (String) -> String?,
+    initialSettings: AppSettings,
+    onSaveSettings: (AppSettings) -> Boolean,
     engine: RemoteSessionEngine,
 ) {
     var profiles by remember { mutableStateOf(loadProfiles()) }
+    var appSettings by remember { mutableStateOf(initialSettings) }
     var screen by remember { mutableStateOf<Screen>(Screen.List) }
 
     when (val current = screen) {
@@ -100,12 +112,15 @@ private fun AppRoot(
                 val plain = decryptPassword(profile.passwordCiphertext).orEmpty()
                 screen = Screen.Session(profile, plain)
             },
+            onOpenSettings = { screen = Screen.Settings },
         )
 
         is Screen.Edit -> {
             BackHandler { screen = Screen.List }
             ConnectionEditScreen(
                 initial = current.profile,
+                defaultTouchMode = appSettings.defaultTouchMode,
+                defaultResolution = appSettings.defaultResolution,
                 onSave = { profile, plainPassword ->
                     val saved = onSave(profile, plainPassword)
                     if (saved) {
@@ -115,6 +130,19 @@ private fun AppRoot(
                     saved
                 },
                 onCancel = { screen = Screen.List },
+            )
+        }
+
+        Screen.Settings -> {
+            BackHandler { screen = Screen.List }
+            SettingsScreen(
+                initial = appSettings,
+                onSave = { saved ->
+                    val ok = onSaveSettings(saved)
+                    if (ok) appSettings = saved
+                    ok
+                },
+                onBack = { screen = Screen.List },
             )
         }
 
@@ -128,6 +156,8 @@ private fun AppRoot(
                 plaintextPassword = current.plaintextPassword,
                 engine = engine,
                 onDisconnect = { screen = Screen.List },
+                keepScreenOn = appSettings.keepScreenOn,
+                autoKeyboard = appSettings.autoKeyboard,
             )
         }
     }

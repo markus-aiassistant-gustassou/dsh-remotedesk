@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
@@ -17,6 +18,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import io.github.markusai.dshremotedesk.model.TouchMode
 import io.github.markusai.dshremotedesk.rdpbridge.PointerAction
+import io.github.markusai.dshremotedesk.rdpbridge.RemoteCursor
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -28,6 +30,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
     var onSpecialKey: ((Int, Boolean) -> Unit)? = null
     var onSizeMeasured: ((Int, Int) -> Unit)? = null
     var onUserInteraction: (() -> Unit)? = null
+    var cursorProvider: (() -> RemoteCursor?)? = null
 
     var touchMode: TouchMode = TouchMode.POINTER
         set(value) {
@@ -40,7 +43,27 @@ class RemoteSurfaceView(context: Context) : View(context) {
     private var bitmap: Bitmap? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val destRect = RectF()
+    private val cursorRect = RectF()
     private val dirtyRect = Rect()
+    private val cursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = android.graphics.Color.WHITE
+    }
+    private val cursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        color = android.graphics.Color.BLACK
+    }
+    private val defaultCursorPath = Path().apply {
+        moveTo(4f, 2f)
+        lineTo(19f, 12f)
+        lineTo(12f, 13f)
+        lineTo(15.5f, 21f)
+        lineTo(12.5f, 22.5f)
+        lineTo(9f, 14.5f)
+        lineTo(4f, 19f)
+        close()
+    }
     private var pendingMoveX = 0
     private var pendingMoveY = 0
     private var hasPendingMove = false
@@ -144,6 +167,34 @@ class RemoteSurfaceView(context: Context) : View(context) {
         val image = bitmap ?: return
         destRect.set(offsetX, offsetY, offsetX + image.width * scale(), offsetY + image.height * scale())
         canvas.drawBitmap(image, null, destRect, paint)
+        drawRemoteCursor(canvas)
+    }
+
+    private fun drawRemoteCursor(canvas: Canvas) {
+        val cursor = cursorProvider?.invoke() ?: return
+        if (!cursor.visible) return
+        val s = scale()
+        if (s <= 0f) return
+        val viewX = offsetX + cursorX * s
+        val viewY = offsetY + cursorY * s
+        val bitmap = cursor.bitmap
+        if (bitmap != null) {
+            cursorRect.set(
+                viewX - cursor.hotX * s,
+                viewY - cursor.hotY * s,
+                viewX + (bitmap.width - cursor.hotX) * s,
+                viewY + (bitmap.height - cursor.hotY) * s,
+            )
+            canvas.drawBitmap(bitmap, null, cursorRect, paint)
+        } else if (cursor.isDefault) {
+            canvas.save()
+            canvas.translate(viewX, viewY)
+            val unit = resources.displayMetrics.density
+            canvas.scale(unit, unit)
+            canvas.drawPath(defaultCursorPath, cursorStrokePaint)
+            canvas.drawPath(defaultCursorPath, cursorFillPaint)
+            canvas.restore()
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

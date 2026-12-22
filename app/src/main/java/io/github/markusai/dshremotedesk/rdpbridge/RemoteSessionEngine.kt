@@ -17,6 +17,9 @@ enum class SessionStatus {
 enum class SessionError {
     ENGINE_NOT_READY,
     UNKNOWN,
+    AUTH_FAILED,
+    NETWORK_UNREACHABLE,
+    CERTIFICATE_REJECTED,
 }
 
 data class SessionUiState(
@@ -34,6 +37,14 @@ data class CertificatePrompt(
     val fingerprint: String,
     val changed: Boolean = false,
     val oldFingerprint: String? = null,
+)
+
+data class RemoteCursor(
+    val bitmap: Bitmap?,
+    val hotX: Int = 0,
+    val hotY: Int = 0,
+    val visible: Boolean = true,
+    val isDefault: Boolean = true,
 )
 
 enum class PointerAction {
@@ -62,7 +73,7 @@ interface RemoteSessionEngine {
         plaintextPassword: String,
         initialWidth: Int = 0,
         initialHeight: Int = 0,
-    )
+    ): Boolean
 
     fun disconnect()
 
@@ -101,12 +112,13 @@ class UnavailableSessionEngine : RemoteSessionEngine {
         plaintextPassword: String,
         initialWidth: Int,
         initialHeight: Int,
-    ) {
+    ): Boolean {
         mutableState.value = SessionUiState(
             status = SessionStatus.FAILED,
             error = SessionError.ENGINE_NOT_READY,
             profileId = profile.id,
         )
+        return false
     }
 
     override fun disconnect() {

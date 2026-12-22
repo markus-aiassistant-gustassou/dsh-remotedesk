@@ -57,5 +57,22 @@
     <string name="hide_password">Ocultar contraseña</string>
     <string name="show_keyboard">Mostrar teclado</string>
     <string name="certificate_body_warning">Compara la huella digital con la mostrada por el administrador del equipo antes de confiar.</string>
+    <string name="reconnect_button">Reconectar</string>
+    <string name="error_auth_failed">No se pudo iniciar sesión. Comprueba el usuario y la contraseña, o si el Escritorio remoto está permitido en ese equipo.</string>
+    <string name="error_network_unreachable">No se pudo llegar a ese equipo. Comprueba que esté encendido y en la misma red de Tailscale o local, y que la dirección sea correcta.</string>
+    <string name="error_certificate_rejected">El certificado no fue confiado, por lo que se canceló la conexión.</string>
+    <string name="settings_title">Ajustes</string>
+    <string name="setting_keep_screen_on">Mantener la pantalla encendida durante la sesión</string>
+    <string name="setting_keep_screen_on_helper">Evita que la pantalla del teléfono se apague durante la conexión.</string>
+    <string name="setting_auto_keyboard">Mostrar el teclado al conectar</string>
+    <string name="setting_auto_keyboard_helper">Abre el teclado en pantalla en cuanto se conecta la sesión.</string>
+    <string name="setting_default_touch">Modo táctil predeterminado para conexiones nuevas</string>
+    <string name="setting_default_resolution">Resolución predeterminada para conexiones nuevas</string>
+    <string name="sound_label">Sonido del equipo en este teléfono</string>
+    <string name="sound_helper">Reproduce el audio del equipo en el altavoz del teléfono. Se aplica desde la próxima conexión.</string>
+    <string name="microphone_label">Micrófono del teléfono hacia el equipo</string>
+    <string name="microphone_helper">Permite que el equipo grabe desde el micrófono del teléfono. Se aplica desde la próxima conexión.</string>
+    <string name="microphone_permission_denied">Se denegó el permiso del micrófono, por lo que permanece apagado.</string>
+    <string name="keybar_label">Barra de teclas especiales</string>
     <string name="keyboard_label">Teclado</string>
 </resources>

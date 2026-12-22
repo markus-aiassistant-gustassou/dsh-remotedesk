@@ -57,5 +57,22 @@
     <string name="hide_password">隐藏密码</string>
     <string name="show_keyboard">显示键盘</string>
     <string name="certificate_body_warning">信任前，请与计算机管理员显示的指纹进行核对。</string>
+    <string name="reconnect_button">重新连接</string>
+    <string name="error_auth_failed">无法登录。请检查用户名和密码，或该计算机是否允许远程桌面。</string>
+    <string name="error_network_unreachable">无法连接到该计算机。请检查它是否开机并连接到同一 Tailscale 或本地网络，且地址无误。</string>
+    <string name="error_certificate_rejected">证书未受信任，因此连接已取消。</string>
+    <string name="settings_title">设置</string>
+    <string name="setting_keep_screen_on">会话期间保持屏幕常亮</string>
+    <string name="setting_keep_screen_on_helper">连接期间防止手机屏幕熄灭。</string>
+    <string name="setting_auto_keyboard">连接时显示键盘</string>
+    <string name="setting_auto_keyboard_helper">会话连接后立即打开屏幕键盘。</string>
+    <string name="setting_default_touch">新连接的默认触摸模式</string>
+    <string name="setting_default_resolution">新连接的默认分辨率</string>
+    <string name="sound_label">计算机声音到此手机</string>
+    <string name="sound_helper">在手机扬声器上播放计算机音频。下次连接起生效。</string>
+    <string name="microphone_label">手机麦克风到计算机</string>
+    <string name="microphone_helper">允许计算机通过手机麦克风录音。下次连接起生效。</string>
+    <string name="microphone_permission_denied">麦克风权限被拒绝，因此麦克风保持关闭。</string>
+    <string name="keybar_label">特殊按键栏</string>
     <string name="keyboard_label">键盘</string>
 </resources>

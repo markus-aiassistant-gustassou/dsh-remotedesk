@@ -57,5 +57,22 @@
     <string name="hide_password">Hide password</string>
     <string name="show_keyboard">Show keyboard</string>
     <string name="certificate_body_warning">Compare the fingerprint with the one shown by the computer administrator before trusting it.</string>
+    <string name="reconnect_button">Reconnect</string>
+    <string name="error_auth_failed">Could not sign in. Check the username and password, or whether Remote Desktop is allowed on that computer.</string>
+    <string name="error_network_unreachable">Could not reach that computer. Check that it is on and connected to the same Tailscale network or local network, and that the address is correct.</string>
+    <string name="error_certificate_rejected">The certificate was not trusted, so the connection was cancelled.</string>
+    <string name="settings_title">Settings</string>
+    <string name="setting_keep_screen_on">Keep screen on during the session</string>
+    <string name="setting_keep_screen_on_helper">Prevents the phone screen from sleeping while connected.</string>
+    <string name="setting_auto_keyboard">Show keyboard when connecting</string>
+    <string name="setting_auto_keyboard_helper">Opens the on screen keyboard as soon as the session connects.</string>
+    <string name="setting_default_touch">Default touch mode for new connections</string>
+    <string name="setting_default_resolution">Default resolution for new connections</string>
+    <string name="sound_label">Computer sound on this phone</string>
+    <string name="sound_helper">Plays the computer audio on the phone speaker. Applies from the next connection.</string>
+    <string name="microphone_label">Phone microphone to the computer</string>
+    <string name="microphone_helper">Lets the computer record from the phone microphone. Applies from the next connection.</string>
+    <string name="microphone_permission_denied">Microphone permission was denied, so the microphone stays off.</string>
+    <string name="keybar_label">Special keys bar</string>
     <string name="keyboard_label">Keyboard</string>
 </resources>

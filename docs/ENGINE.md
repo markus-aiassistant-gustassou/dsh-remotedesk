@@ -14,6 +14,7 @@ O motor principal é o FreeRDP, cliente RDP aberto mantido pela comunidade, usad
 4. Bibliotecas nativas principais geradas: `libfreerdp3.so` com 22 MB, `libwinpr3.so` e `libcrypto.so` com cerca de 6,3 MB cada, `libfreerdp-client3.so` com 4 MB, `libssl.so` com 1,3 MB e a camada Android com 498 KB.
 5. Lições de ambiente registradas para a integração: o projeto de referência espera morar dentro da árvore completa do FreeRDP, precisa de `pkg-config` no hospedeiro, e o código Java atual dele exige a API 37 para compilar. A nossa integração usa a API 37 de compilação com mínimo 33 no aplicativo.
 6. Decisão: seguir com o FreeRDP como motor. O IronRDP fica como plano B documentado, sem rodada própria nesta fase.
+7. Atualização de 22 de dezembro de 2026: o OpenH264 foi ligado usando a biblioteca pré compilada que o próprio submódulo já traz versionada para arm64, sem ligar o FFmpeg. A compilação encontrou a biblioteca nas dependências externas do cliente Android, o log de abertura no aparelho passou a dizer que H264 é suportado, e o crescimento do APK de depuração ficou perto de 1 MB. A correção visual do quadro com H264 no PC real continua como conferência manual do mantenedor.
 
 ## Fronteira entre o nosso código e o motor
 
@@ -39,4 +40,5 @@ O motor principal é o FreeRDP, cliente RDP aberto mantido pela comunidade, usad
 1. Nosso código: MIT, no arquivo `LICENSE`.
 2. FreeRDP e utilitários dele: Apache License 2.0, com arquivos da camada Android sob Mozilla Public License 2.0 em alguns arquivos, conforme os cabeçalhos de cada arquivo usado.
 3. OpenSSL e dependências opcionais desligadas na compilação mínima: avaliar caso a caso antes de ligar qualquer recurso que as traga.
+4. OpenH264: biblioteca pré compilada incluída no submódulo do FreeRDP, sob licença BSD de 2 cláusulas com concessão de patente nos termos do projeto OpenH264, registrada em `NOTICES.md`.
 4. Cada inclusão só entra depois de a licença aparecer em `NOTICES.md` com versão exata.

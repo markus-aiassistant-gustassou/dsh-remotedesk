@@ -1,5 +1,9 @@
 package io.github.markusai.dshremotedesk.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,6 +57,7 @@ import io.github.markusai.dshremotedesk.model.ConnectionProfile
 import io.github.markusai.dshremotedesk.model.ResolutionMode
 import io.github.markusai.dshremotedesk.model.TouchMode
 import io.github.markusai.dshremotedesk.model.ValidationError
+import androidx.core.content.ContextCompat
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,6 +67,8 @@ fun ConnectionEditScreen(
     onSave: (profile: ConnectionProfile, plaintextPassword: String?) -> Boolean,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    defaultTouchMode: TouchMode = TouchMode.POINTER,
+    defaultResolution: ResolutionMode = ResolutionMode.AUTO,
 ) {
     var draftId by rememberSaveable(initial?.id) {
         mutableStateOf(initial?.id ?: UUID.randomUUID().toString())
@@ -77,11 +85,47 @@ fun ConnectionEditScreen(
     var clipboardEnabled by rememberSaveable(draftId) {
         mutableStateOf(initial?.clipboardEnabled ?: true)
     }
+    var soundEnabled by rememberSaveable(draftId) {
+        mutableStateOf(initial?.soundEnabled ?: false)
+    }
+    var microphoneEnabled by rememberSaveable(draftId) {
+        mutableStateOf(initial?.microphoneEnabled ?: false)
+    }
+    var microphoneDenied by rememberSaveable(draftId) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val microphoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            microphoneEnabled = true
+            microphoneDenied = false
+        } else {
+            microphoneEnabled = false
+            microphoneDenied = true
+        }
+    }
+    fun onMicrophoneChecked(enabled: Boolean) {
+        if (!enabled) {
+            microphoneEnabled = false
+            microphoneDenied = false
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            microphoneEnabled = true
+            microphoneDenied = false
+        } else {
+            microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
     var touchModeName by rememberSaveable(draftId) {
-        mutableStateOf((initial?.touchMode ?: TouchMode.POINTER).name)
+        mutableStateOf((initial?.touchMode ?: defaultTouchMode).name)
     }
     var resolutionModeName by rememberSaveable(draftId) {
-        mutableStateOf((initial?.resolutionMode ?: ResolutionMode.AUTO).name)
+        mutableStateOf((initial?.resolutionMode ?: defaultResolution).name)
     }
     val touchMode = TouchMode.valueOf(touchModeName)
     val resolutionMode = ResolutionMode.valueOf(resolutionModeName)
@@ -98,6 +142,8 @@ fun ConnectionEditScreen(
         domain = domain.trim(),
         passwordCiphertext = initial?.passwordCiphertext.orEmpty(),
         clipboardEnabled = clipboardEnabled,
+        soundEnabled = soundEnabled,
+        microphoneEnabled = microphoneEnabled,
         touchMode = touchMode,
         resolutionMode = resolutionMode,
     )
@@ -268,6 +314,47 @@ fun ConnectionEditScreen(
                         )
                     }
                     Switch(checked = clipboardEnabled, onCheckedChange = { clipboardEnabled = it })
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.sound_label))
+                        Text(
+                            text = stringResource(R.string.sound_helper),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = soundEnabled, onCheckedChange = { soundEnabled = it })
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.microphone_label))
+                        Text(
+                            text = stringResource(R.string.microphone_helper),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = microphoneEnabled, onCheckedChange = { onMicrophoneChecked(it) })
+                }
+                if (microphoneDenied) {
+                    Text(
+                        text = stringResource(R.string.microphone_permission_denied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }

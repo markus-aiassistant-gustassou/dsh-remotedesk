@@ -3,6 +3,7 @@ package io.github.markusai.dshremotedesk.ui
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,9 +18,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -32,6 +37,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +85,8 @@ fun SessionScreen(
     engine: RemoteSessionEngine,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
+    keepScreenOn: Boolean = true,
+    autoKeyboard: Boolean = false,
 ) {
     val state by engine.state.collectAsState()
     val bitmap by engine.frameBitmap.collectAsState()
@@ -90,12 +100,54 @@ fun SessionScreen(
     var chromeVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var lastInteractionMs by remember { mutableStateOf(0L) }
+    var stickyModifiers by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var keyBarVisible by rememberSaveable { mutableStateOf(false) }
+
+    fun releaseStickyModifiers() {
+        stickyModifiers.forEach { engine.sendKey(it, false) }
+        stickyModifiers = emptySet()
+    }
+
+    fun withStickyModifiers(block: () -> Unit) {
+        val active = stickyModifiers
+        if (active.isEmpty()) {
+            block()
+            return
+        }
+        try {
+            block()
+        } finally {
+            active.forEach { engine.sendKey(it, false) }
+            stickyModifiers = emptySet()
+        }
+    }
+
+    fun pressVirtualKey(vk: Int) {
+        withStickyModifiers {
+            engine.sendKey(vk, true)
+            engine.sendKey(vk, false)
+        }
+        interactionTick++
+    }
+
+    fun toggleModifier(vk: Int) {
+        if (vk in stickyModifiers) {
+            engine.sendKey(vk, false)
+            stickyModifiers = stickyModifiers - vk
+        } else {
+            engine.sendKey(vk, true)
+            stickyModifiers = stickyModifiers + vk
+        }
+        interactionTick++
+    }
 
     fun startConnection(width: Int, height: Int) {
         if (started) return
-        started = true
-        lastSentSize = SessionSizePolicy.sizeFor(profile.resolutionMode, width, height)
-        engine.connect(profile, plaintextPassword, width, height)
+        val began = engine.connect(profile, plaintextPassword, width, height)
+        started = began
+        if (began) {
+            lastSentSize = SessionSizePolicy.sizeFor(profile.resolutionMode, width, height)
+        }
     }
 
     LaunchedEffect(viewSize) {
@@ -126,6 +178,29 @@ fun SessionScreen(
         if (state.status == SessionStatus.CONNECTED && chromeVisible) {
             delay(3500)
             chromeVisible = false
+        }
+    }
+
+    DisposableEffect(keepScreenOn, state.status) {
+        val activity = context as? Activity
+        val shouldKeep = keepScreenOn &&
+            (state.status == SessionStatus.CONNECTING || state.status == SessionStatus.CONNECTED)
+        if (shouldKeep) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (keepScreenOn) {
+                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    LaunchedEffect(state.status) {
+        if (state.status == SessionStatus.CONNECTED && autoKeyboard) {
+            remoteView?.showKeyboard()
+        }
+        if (state.status == SessionStatus.FAILED || state.status == SessionStatus.DISCONNECTED) {
+            releaseStickyModifiers()
         }
     }
 
@@ -173,8 +248,18 @@ fun SessionScreen(
                 RemoteSurfaceView(viewContext).also { view ->
                     remoteView = view
                     view.onPointer = engine::sendPointer
-                    view.onTextInput = engine::sendText
-                    view.onSpecialKey = engine::sendKey
+                    view.onTextInput = { text -> withStickyModifiers { engine.sendText(text) } }
+                    view.onSpecialKey = { vk, down ->
+                        val modifierKeys = setOf(0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C)
+                        if (vk in modifierKeys) {
+                            engine.sendKey(vk, down)
+                        } else if (down) {
+                            pressVirtualKey(vk)
+                        }
+                    }
+                    view.cursorProvider = {
+                        (engine as? FreeRdpSessionEngine)?.cursorSnapshot()
+                    }
                     view.onSizeMeasured = { width, height -> viewSize = width to height }
                     view.onUserInteraction = {
                         val now = System.currentTimeMillis()
@@ -188,6 +273,9 @@ fun SessionScreen(
                     if (engine is FreeRdpSessionEngine) {
                         engine.onFrameUpdated = { dirty ->
                             view.post { view.invalidateFrame(dirty) }
+                        }
+                        engine.onCursorUpdated = {
+                            view.post { view.invalidate() }
                         }
                     }
                 }
@@ -207,6 +295,7 @@ fun SessionScreen(
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 }),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
+          Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -244,6 +333,7 @@ fun SessionScreen(
                 Button(
                     onClick = {
                         remoteView?.showKeyboard()
+                        chromeVisible = true
                         interactionTick++
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -256,6 +346,7 @@ fun SessionScreen(
                 }
                 Button(
                     onClick = {
+                        releaseStickyModifiers()
                         engine.disconnect()
                         onDisconnect()
                     },
@@ -268,6 +359,72 @@ fun SessionScreen(
                         .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.disconnect))
+                }
+            }
+            Row(modifier = Modifier.padding(horizontal = 12.dp)) {
+                AssistChip(
+                    onClick = { keyBarVisible = !keyBarVisible },
+                    label = { Text(stringResource(R.string.keybar_label)) },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                )
+            }
+          }
+        }
+
+        if (keyBarVisible && (state.status == SessionStatus.CONNECTED || state.status == SessionStatus.CONNECTING)) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+            ) {
+                val modifierKeys = listOf("Ctrl" to 0xA2, "Alt" to 0xA4, "Win" to 0x5B)
+                val actionKeys = listOf(
+                    "Esc" to 0x1B,
+                    "Tab" to 0x09,
+                    "Del" to 0x2E,
+                    "Home" to 0x24,
+                    "End" to 0x23,
+                    "PgUp" to 0x21,
+                    "PgDn" to 0x22,
+                    "↑" to 0x26,
+                    "↓" to 0x28,
+                    "←" to 0x25,
+                    "→" to 0x27,
+                ) + (1..12).map { number -> "F$number" to (0x70 + number - 1) }
+                LazyRow(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(modifierKeys, key = { "mod-${it.first}" }) { (label, vk) ->
+                        FilterChip(
+                            selected = vk in stickyModifiers,
+                            onClick = { toggleModifier(vk) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                    items(actionKeys, key = { "key-${it.first}" }) { (label, vk) ->
+                        Button(
+                            onClick = { pressVirtualKey(vk) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(label)
+                        }
+                    }
                 }
             }
         }
@@ -290,6 +447,13 @@ fun SessionScreen(
                         text = statusLabel(state.status),
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    errorLabel(state.error)?.let { detail ->
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (state.error == SessionError.ENGINE_NOT_READY) {
                         Text(
                             text = stringResource(R.string.session_engine_pending_title),
@@ -301,8 +465,26 @@ fun SessionScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (state.error != SessionError.ENGINE_NOT_READY) {
+                        Button(
+                            onClick = {
+                                releaseStickyModifiers()
+                                started = false
+                                lastSentSize = 0 to 0
+                                chromeVisible = true
+                                startConnection(viewSize.first, viewSize.second)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .padding(top = 8.dp),
+                        ) {
+                            Text(stringResource(R.string.reconnect_button))
+                        }
+                    }
                     Button(
                         onClick = {
+                            releaseStickyModifiers()
                             engine.disconnect()
                             onDisconnect()
                         },
@@ -394,6 +576,15 @@ private fun CertificateDialog(
             }
         },
     )
+}
+
+@Composable
+private fun errorLabel(error: SessionError?): String? = when (error) {
+    SessionError.AUTH_FAILED -> stringResource(R.string.error_auth_failed)
+    SessionError.NETWORK_UNREACHABLE -> stringResource(R.string.error_network_unreachable)
+    SessionError.CERTIFICATE_REJECTED -> stringResource(R.string.error_certificate_rejected)
+    SessionError.UNKNOWN -> stringResource(R.string.status_failed)
+    else -> null
 }
 
 @Composable

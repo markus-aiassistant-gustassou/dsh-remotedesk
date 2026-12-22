@@ -14,6 +14,8 @@ import com.freerdp.freerdpcore.services.LibFreeRDP
 import io.github.markusai.dshremotedesk.model.ConnectionProfile
 import io.github.markusai.dshremotedesk.model.SessionSizePolicy
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -61,6 +63,19 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
 
     @Volatile var onFrameUpdated: ((Rect) -> Unit)? = null
 
+    @Volatile var onCursorUpdated: (() -> Unit)? = null
+    @Volatile private var certRejected = false
+    private val cursorLock = Object()
+    private var cursorBitmap: Bitmap? = null
+    private var cursorHotX = 0
+    private var cursorHotY = 0
+    private var cursorVisible = true
+    private var cursorIsDefault = true
+
+    fun cursorSnapshot(): RemoteCursor = synchronized(cursorLock) {
+        RemoteCursor(cursorBitmap, cursorHotX, cursorHotY, cursorVisible, cursorIsDefault)
+    }
+
     init {
         prepareNativeHome()
         LibFreeRDP.setEventListener(this)
@@ -81,8 +96,9 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         plaintextPassword: String,
         initialWidth: Int,
         initialHeight: Int,
-    ) {
-        if (instance.get() != 0L) return
+    ): Boolean {
+        if (instance.get() != 0L) return false
+        certRejected = false
         currentProfile = profile
         currentPassword = plaintextPassword
         clipboardEnabled = profile.clipboardEnabled
@@ -106,7 +122,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                     val parsed = LibFreeRDP.setConnectionInfo(appContext, inst, uri)
                     Log.i(
                         LOG_TAG,
-                        "parse=$parsed authority=${uri.authority} params=${uri.queryParameterNames}",
+                        "parse=$parsed authority=${uri.authority} size=${uri.getQueryParameter("size")} params=${uri.queryParameterNames}",
                     )
                     val connected = LibFreeRDP.connect(inst)
                     Log.i(LOG_TAG, "connect=$connected")
@@ -118,11 +134,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                 } catch (e: Exception) {
                     Log.e(LOG_TAG, "connect failed", e)
                     if (!userDisconnecting.get()) {
-                        mutableState.value = SessionUiState(
-                            status = SessionStatus.FAILED,
-                            error = SessionError.UNKNOWN,
-                            profileId = profile.id,
-                        )
+                        classifyAndPublish(profile, inst)
                     }
                 } finally {
                     terminalLatch.compareAndSet(latch, null)
@@ -138,6 +150,38 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         )
         connectThread = thread
         thread.start()
+        return true
+    }
+
+    private fun classifyAndPublish(profile: ConnectionProfile, inst: Long) {
+        logNativeLastError(inst)
+        val reachable = tcpReachable(profile.host, profile.port)
+        if (userDisconnecting.get()) return
+        mutableState.value = SessionUiState(
+            status = SessionStatus.FAILED,
+            error = SessionErrorClassifier.classifyFailure(certRejected, reachable),
+            profileId = profile.id,
+        )
+    }
+
+    private fun tcpReachable(host: String, port: Int): Boolean = runCatching {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), TCP_PROBE_TIMEOUT_MS)
+            true
+        }
+    }.getOrDefault(false)
+
+    private fun logNativeLastError(inst: Long) {
+        if (inst == 0L) return
+        runCatching {
+            val method = LibFreeRDP::class.java.getDeclaredMethod(
+                "freerdp_get_last_error_string",
+                Long::class.javaPrimitiveType,
+            )
+            method.isAccessible = true
+            val text = method.invoke(null, inst) as? String
+            if (!text.isNullOrBlank()) Log.i(LOG_TAG, "native error: $text")
+        }
     }
 
     override fun disconnect() {
@@ -227,12 +271,18 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     }
 
     override fun OnConnectionFailure(instance: Long) {
+        val profile = currentProfile
         if (instance == this.instance.get() && !userDisconnecting.get()) {
             mutableState.value = SessionUiState(
                 status = SessionStatus.FAILED,
                 error = SessionError.UNKNOWN,
-                profileId = currentProfile?.id,
+                profileId = profile?.id,
             )
+            if (profile != null) {
+                Thread({ classifyAndPublish(profile, instance) }, "dsh-remotedesk-probe")
+                    .apply { isDaemon = true }
+                    .start()
+            }
         }
         if (instance == this.instance.get()) {
             terminalLatch.get()?.countDown()
@@ -347,11 +397,35 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
 
     override fun OnRemoteClipboardImageChanged(data: ByteArray) = Unit
 
-    override fun OnPointerSet(pixels: IntArray, width: Int, height: Int, hotX: Int, hotY: Int) = Unit
+    override fun OnPointerSet(pixels: IntArray, width: Int, height: Int, hotX: Int, hotY: Int) {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        synchronized(cursorLock) {
+            cursorBitmap = bitmap
+            cursorHotX = hotX
+            cursorHotY = hotY
+            cursorVisible = true
+            cursorIsDefault = false
+        }
+        onCursorUpdated?.invoke()
+    }
 
-    override fun OnPointerSetNull() = Unit
+    override fun OnPointerSetNull() {
+        synchronized(cursorLock) {
+            cursorVisible = false
+        }
+        onCursorUpdated?.invoke()
+    }
 
-    override fun OnPointerSetDefault() = Unit
+    override fun OnPointerSetDefault() {
+        synchronized(cursorLock) {
+            cursorBitmap = null
+            cursorVisible = true
+            cursorIsDefault = true
+        }
+        onCursorUpdated?.invoke()
+    }
 
     override fun OnRailWindowUpdate(windowId: Long, width: Int, height: Int, pixels: IntArray) = Unit
 
@@ -398,6 +472,10 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             .appendQueryParameter("size", "${width}x${height}")
             .appendQueryParameter("bpp", "32")
             .appendQueryParameter("clipboard", if (profile.clipboardEnabled) "+" else "-")
+            .apply {
+                if (profile.soundEnabled) appendQueryParameter("sound", "")
+                if (profile.microphoneEnabled) appendQueryParameter("microphone", "")
+            }
             .appendQueryParameter("network", "auto")
             .appendQueryParameter(
                 "tune",
@@ -444,6 +522,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                 certLock.wait(remaining)
             }
             val accepted = certAccepted == true
+            certRejected = !accepted
             mutableCertPrompt.value = null
             if (accepted) {
                 certPrefs.edit().putString(key, prompt.fingerprint).apply()
@@ -456,6 +535,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         const val LOG_TAG = "RemoteDeskBridge"
         const val CERT_PREFS = "certificates"
         const val CERT_PROMPT_TIMEOUT_MS = 120_000L
+        const val TCP_PROBE_TIMEOUT_MS = 3000
         const val PTR_LEFT = 0x1000
         const val PTR_RIGHT = 0x2000
         const val PTR_MIDDLE = 0x4000
