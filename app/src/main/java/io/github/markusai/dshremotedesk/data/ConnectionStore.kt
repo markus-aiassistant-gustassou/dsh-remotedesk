@@ -8,6 +8,19 @@ import io.github.markusai.dshremotedesk.security.PasswordCipher
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * Migracao unica do padrao de mouse: perfis salvos antes dela nascem no
+ * modo touchpad. Quem ja passou por ela mantem a escolha gravada, inclusive
+ * se voltar para o modo ponteiro na tela de editar.
+ */
+fun migrateTouchModesOnce(
+    profiles: List<ConnectionProfile>,
+    alreadyMigrated: Boolean,
+): List<ConnectionProfile> {
+    if (alreadyMigrated) return profiles
+    return profiles.map { it.copy(touchMode = TouchMode.TOUCHPAD) }
+}
+
 interface ConnectionStore {
     fun loadAll(): List<ConnectionProfile>
 
@@ -25,7 +38,7 @@ class SharedPreferencesConnectionStore(
     @Synchronized
     override fun loadAll(): List<ConnectionProfile> {
         val raw = preferences.getString(KEY_PROFILES, null) ?: return emptyList()
-        return try {
+        val stored = try {
             val array = JSONArray(raw)
             buildList {
                 for (index in 0 until array.length()) {
@@ -35,6 +48,13 @@ class SharedPreferencesConnectionStore(
         } catch (e: Exception) {
             emptyList()
         }
+        val migrated = preferences.getBoolean(KEY_TOUCH_MODE_MIGRATED_V2, false)
+        if (migrated) return stored
+        val converted = migrateTouchModesOnce(stored, alreadyMigrated = false)
+        // Persiste convertido e marca a migracao para nunca mais mexer na escolha.
+        writeAll(converted)
+        preferences.edit().putBoolean(KEY_TOUCH_MODE_MIGRATED_V2, true).commit()
+        return converted
     }
 
     @Synchronized
@@ -98,7 +118,7 @@ class SharedPreferencesConnectionStore(
         soundEnabled = optBoolean("soundEnabled", false),
         microphoneEnabled = optBoolean("microphoneEnabled", false),
         touchMode = runCatching { TouchMode.valueOf(optString("touchMode")) }
-            .getOrDefault(TouchMode.POINTER),
+            .getOrDefault(TouchMode.TOUCHPAD),
         resolutionMode = runCatching { ResolutionMode.valueOf(optString("resolutionMode")) }
             .getOrDefault(ResolutionMode.AUTO),
     )
@@ -106,5 +126,6 @@ class SharedPreferencesConnectionStore(
     private companion object {
         const val PREFERENCES_NAME = "connections"
         const val KEY_PROFILES = "profiles_json_v1"
+        const val KEY_TOUCH_MODE_MIGRATED_V2 = "touch_mode_migrated_v2"
     }
 }

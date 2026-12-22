@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -28,10 +27,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -176,7 +180,7 @@ fun SessionScreen(
 
     LaunchedEffect(interactionTick, state.status, chromeVisible) {
         if (state.status == SessionStatus.CONNECTED && chromeVisible) {
-            delay(3500)
+            delay(3000)
             chromeVisible = false
         }
     }
@@ -295,82 +299,75 @@ fun SessionScreen(
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 }),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-          Column {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                AssistChip(
-                    onClick = {},
-                    label = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(
-                                        color = when (state.status) {
-                                            SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
-                                            SessionStatus.FAILED -> MaterialTheme.colorScheme.error
-                                            else -> MaterialTheme.colorScheme.tertiary
-                                        },
-                                        shape = CircleShape,
-                                    ),
-                            )
-                            Text(
-                                text = statusLabel(state.status),
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Button(
-                    onClick = {
-                        remoteView?.showKeyboard()
-                        chromeVisible = true
-                        interactionTick++
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp),
+                // Estado fora do alcance do dedo: capsula informativa, sem clique.
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                    modifier = Modifier.align(Alignment.TopStart),
                 ) {
-                    Text(stringResource(R.string.show_keyboard))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(
+                                    color = when (state.status) {
+                                        SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
+                                        SessionStatus.FAILED -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.tertiary
+                                    },
+                                    shape = CircleShape,
+                                ),
+                        )
+                        Text(
+                            text = statusLabel(state.status),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
                 }
-                Button(
-                    onClick = {
-                        releaseStickyModifiers()
-                        engine.disconnect()
-                        onDisconnect()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .heightIn(min = 48.dp),
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(stringResource(R.string.disconnect))
+                    SessionIconButton(
+                        icon = KeyboardIcon,
+                        contentDescription = stringResource(R.string.show_keyboard),
+                        onClick = {
+                            remoteView?.showKeyboard()
+                            chromeVisible = true
+                            interactionTick++
+                        },
+                    )
+                    SessionIconButton(
+                        icon = Icons.Filled.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.keybar_label),
+                        onClick = {
+                            keyBarVisible = !keyBarVisible
+                            chromeVisible = true
+                            interactionTick++
+                        },
+                    )
+                    SessionIconButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.disconnect),
+                        onClick = {
+                            releaseStickyModifiers()
+                            engine.disconnect()
+                            onDisconnect()
+                        },
+                    )
                 }
             }
-            Row(modifier = Modifier.padding(horizontal = 12.dp)) {
-                AssistChip(
-                    onClick = { keyBarVisible = !keyBarVisible },
-                    label = { Text(stringResource(R.string.keybar_label)) },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                )
-            }
-          }
         }
 
         if (keyBarVisible && (state.status == SessionStatus.CONNECTED || state.status == SessionStatus.CONNECTING)) {
@@ -507,6 +504,68 @@ fun SessionScreen(
             onReject = { engine.respondToCertificate(false) },
         )
     }
+}
+
+/**
+ * Botao de icone da sessao: circulo translucido de 40dp dentro de uma area
+ * de toque de 48dp, para continuar alcancavel sem cobrir a area remota.
+ */
+@Composable
+private fun SessionIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Teclado em vetor proprio: o pacote material-icons-core nao traz o icone
+ * de teclado, e o pacote extended inflaria o APK. Retangulo com teclas
+ * vazadas no preenchimento par-impar.
+ */
+private val KeyboardIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "RemoteKeyboard",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        fun rect(x: Float, y: Float, w: Float, h: Float): List<PathNode> = listOf(
+            PathNode.MoveTo(x, y),
+            PathNode.LineTo(x + w, y),
+            PathNode.LineTo(x + w, y + h),
+            PathNode.LineTo(x, y + h),
+            PathNode.Close,
+        )
+        val pathData = rect(2f, 6f, 20f, 12f) +
+            listOf(4f, 7.5f, 11f, 14.5f, 18f).flatMap { rect(it, 9f, 2f, 2f) } +
+            rect(6f, 14.5f, 12f, 2f)
+        addPath(
+            pathData = pathData,
+            fill = SolidColor(Color.Black),
+            pathFillType = PathFillType.EvenOdd,
+        )
+    }.build()
 }
 
 @Composable

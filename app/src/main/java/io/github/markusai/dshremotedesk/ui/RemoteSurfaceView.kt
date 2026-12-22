@@ -32,11 +32,12 @@ class RemoteSurfaceView(context: Context) : View(context) {
     var onUserInteraction: (() -> Unit)? = null
     var cursorProvider: (() -> RemoteCursor?)? = null
 
-    var touchMode: TouchMode = TouchMode.POINTER
+    var touchMode: TouchMode = TouchMode.TOUCHPAD
         set(value) {
+            // A tela de sessao reaplica o modo a cada recomposicao: repetir
+            // o mesmo valor nao pode recentralizar o cursor nem redesenhar.
+            if (field == value) return
             field = value
-            cursorX = remoteWidth() / 2f
-            cursorY = remoteHeight() / 2f
             invalidate()
         }
 
@@ -96,9 +97,18 @@ class RemoteSurfaceView(context: Context) : View(context) {
     private var scrollAccumulator = 0f
 
     private val longPressRunnable = Runnable {
-        if (!leftButtonDown) return@Runnable
+        if (pinching || twoFingerTapHandled) return@Runnable
+        val moved = hypot(lastTouchX - downX, lastTouchY - downY)
+        if (moved > TAP_SLOP_PX) return@Runnable
         val x = cursorX.roundToInt()
         val y = cursorY.roundToInt()
+        // No modo ponteiro o botao esquerdo esta pressionado desde o encoste:
+        // solta ele antes do clique direito para nao grudar arrastando.
+        if (leftButtonDown) {
+            flushPendingMove()
+            onPointer?.invoke(x, y, PointerAction.LEFT_UP)
+            leftButtonDown = false
+        }
         onPointer?.invoke(x, y, PointerAction.RIGHT_DOWN)
         onPointer?.invoke(x, y, PointerAction.RIGHT_UP)
         longPressHandled = true
@@ -112,10 +122,20 @@ class RemoteSurfaceView(context: Context) : View(context) {
 
     fun setBitmap(newBitmap: Bitmap?) {
         if (bitmap === newBitmap) return
+        val oldWidth = bitmap?.width ?: 0
+        val oldHeight = bitmap?.height ?: 0
         bitmap = newBitmap
         updateTransform()
-        cursorX = remoteWidth() / 2f
-        cursorY = remoteHeight() / 2f
+        val (x, y) = PointerMath.preservedCursor(
+            oldX = cursorX,
+            oldY = cursorY,
+            oldWidth = oldWidth,
+            oldHeight = oldHeight,
+            newWidth = remoteWidth(),
+            newHeight = remoteHeight(),
+        )
+        cursorX = x
+        cursorY = y
         invalidate()
     }
 
@@ -177,20 +197,23 @@ class RemoteSurfaceView(context: Context) : View(context) {
         if (s <= 0f) return
         val viewX = offsetX + cursorX * s
         val viewY = offsetY + cursorY * s
+        // Tamanho visual do cursor segue a densidade da tela, nao a escala
+        // da sessao: com a area encolhida para caber no celular, multiplicar
+        // pela escala da sessao deixava o cursor pequeno demais para ver.
+        val density = resources.displayMetrics.density
         val bitmap = cursor.bitmap
         if (bitmap != null) {
             cursorRect.set(
-                viewX - cursor.hotX * s,
-                viewY - cursor.hotY * s,
-                viewX + (bitmap.width - cursor.hotX) * s,
-                viewY + (bitmap.height - cursor.hotY) * s,
+                viewX - cursor.hotX * density,
+                viewY - cursor.hotY * density,
+                viewX + (bitmap.width - cursor.hotX) * density,
+                viewY + (bitmap.height - cursor.hotY) * density,
             )
             canvas.drawBitmap(bitmap, null, cursorRect, paint)
         } else if (cursor.isDefault) {
             canvas.save()
             canvas.translate(viewX, viewY)
-            val unit = resources.displayMetrics.density
-            canvas.scale(unit, unit)
+            canvas.scale(density, density)
             canvas.drawPath(defaultCursorPath, cursorStrokePaint)
             canvas.drawPath(defaultCursorPath, cursorFillPaint)
             canvas.restore()
@@ -235,10 +258,11 @@ class RemoteSurfaceView(context: Context) : View(context) {
                         leftButtonDown = false
                     }
                     val quick = SystemClock.uptimeMillis() - downTimeMs < TWO_FINGER_TAP_MS
-                    if (touchMode == TouchMode.POINTER && quick && !pinching) {
-                        val remote = toRemote(downX, downY)
-                        onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.RIGHT_DOWN)
-                        onPointer?.invoke(remote.first.roundToInt(), remote.second.roundToInt(), PointerAction.RIGHT_UP)
+                    if (quick && !pinching) {
+                        val x = cursorX.roundToInt()
+                        val y = cursorY.roundToInt()
+                        onPointer?.invoke(x, y, PointerAction.RIGHT_DOWN)
+                        onPointer?.invoke(x, y, PointerAction.RIGHT_UP)
                         twoFingerTapHandled = true
                         return true
                     }
@@ -262,10 +286,13 @@ class RemoteSurfaceView(context: Context) : View(context) {
                     val middleY = (event.getY(0) + event.getY(1)) / 2f
                     scrollAccumulator += middleY - lastTwoFingerY
                     lastTwoFingerY = middleY
-                    while (abs(scrollAccumulator) >= SCROLL_STEP_PX) {
-                        val action = if (scrollAccumulator > 0) PointerAction.SCROLL_DOWN else PointerAction.SCROLL_UP
-                        onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), action)
-                        scrollAccumulator -= scrollAccumulator.sign()
+                    val (notches, remainder) = PointerMath.consumeScroll(scrollAccumulator)
+                    scrollAccumulator = remainder
+                    if (notches != 0) {
+                        val action = if (notches > 0) PointerAction.SCROLL_DOWN else PointerAction.SCROLL_UP
+                        repeat(abs(notches)) {
+                            onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), action)
+                        }
                     }
                     return true
                 }
@@ -275,9 +302,11 @@ class RemoteSurfaceView(context: Context) : View(context) {
                     cursorX = remote.first
                     cursorY = remote.second
                     queuePendingMove(remote.first.roundToInt(), remote.second.roundToInt())
+                    invalidate()
                 } else {
-                    val dx = (event.x - lastTouchX) * TOUCHPAD_SENSITIVITY
-                    val dy = (event.y - lastTouchY) * TOUCHPAD_SENSITIVITY
+                    val currentScale = scale()
+                    val dx = PointerMath.touchpadDelta(event.x - lastTouchX, currentScale)
+                    val dy = PointerMath.touchpadDelta(event.y - lastTouchY, currentScale)
                     cursorX = (cursorX + dx).coerceIn(0f, remoteWidth().coerceAtLeast(1).toFloat())
                     cursorY = (cursorY + dy).coerceIn(0f, remoteHeight().coerceAtLeast(1).toFloat())
                     queuePendingMove(cursorX.roundToInt(), cursorY.roundToInt())
@@ -424,8 +453,6 @@ class RemoteSurfaceView(context: Context) : View(context) {
         return hypot(dx, dy)
     }
 
-    private fun Float.sign(): Float = if (this >= 0f) 1f else -1f
-
     private fun specialKeyCode(keyCode: Int): Int? = when (keyCode) {
         KeyEvent.KEYCODE_DEL -> VK_BACK
         KeyEvent.KEYCODE_FORWARD_DEL -> VK_DELETE
@@ -459,8 +486,6 @@ class RemoteSurfaceView(context: Context) : View(context) {
         const val TWO_FINGER_TAP_MS = 250L
         const val TAP_MS = 300L
         const val TAP_SLOP_PX = 24f
-        const val SCROLL_STEP_PX = 72f
-        const val TOUCHPAD_SENSITIVITY = 1.5f
 
         const val VK_BACK = 0x08
         const val VK_TAB = 0x09

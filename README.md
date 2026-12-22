@@ -1,4 +1,4 @@
-# dsh-remotedesk
+# Remote Desk
 
 Cliente aberto de Área de Trabalho Remota para Android, escrito do zero pela nossa equipe, sob a licença MIT no nosso código.
 

@@ -7,7 +7,7 @@ import io.github.markusai.dshremotedesk.model.TouchMode
 data class AppSettings(
     val keepScreenOn: Boolean = true,
     val autoKeyboard: Boolean = false,
-    val defaultTouchMode: TouchMode = TouchMode.POINTER,
+    val defaultTouchMode: TouchMode = TouchMode.TOUCHPAD,
     val defaultResolution: ResolutionMode = ResolutionMode.AUTO,
 ) {
     companion object {
@@ -21,7 +21,7 @@ data class AppSettings(
             autoKeyboard = autoKeyboard ?: false,
             defaultTouchMode = touchModeName?.let {
                 runCatching { TouchMode.valueOf(it) }.getOrNull()
-            } ?: TouchMode.POINTER,
+            } ?: TouchMode.TOUCHPAD,
             defaultResolution = resolutionModeName?.let {
                 runCatching { ResolutionMode.valueOf(it) }.getOrNull()
             } ?: ResolutionMode.AUTO,

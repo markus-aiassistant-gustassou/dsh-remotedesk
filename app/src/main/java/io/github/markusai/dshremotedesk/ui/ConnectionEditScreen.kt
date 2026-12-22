@@ -67,7 +67,7 @@ fun ConnectionEditScreen(
     onSave: (profile: ConnectionProfile, plaintextPassword: String?) -> Boolean,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    defaultTouchMode: TouchMode = TouchMode.POINTER,
+    defaultTouchMode: TouchMode = TouchMode.TOUCHPAD,
     defaultResolution: ResolutionMode = ResolutionMode.AUTO,
 ) {
     var draftId by rememberSaveable(initial?.id) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">dsh-remotedesk</string>
+    <string name="app_name">Remote Desk</string>
     <string name="connections_title">Conexões</string>
     <string name="add_connection">Adicionar conexão</string>
     <string name="edit_connection">Editar conexão</string>

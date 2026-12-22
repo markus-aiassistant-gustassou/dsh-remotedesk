@@ -12,7 +12,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "dsh-remotedesk"
+rootProject.name = "remotedesk"
 include(":app")
 include(":freeRDPCore")
 project(":freeRDPCore").projectDir =

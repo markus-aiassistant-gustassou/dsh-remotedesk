@@ -29,7 +29,7 @@ data class ConnectionProfile(
     val clipboardEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
     val microphoneEnabled: Boolean = false,
-    val touchMode: TouchMode = TouchMode.POINTER,
+    val touchMode: TouchMode = TouchMode.TOUCHPAD,
     val resolutionMode: ResolutionMode = ResolutionMode.AUTO,
 ) {
     val displayName: String

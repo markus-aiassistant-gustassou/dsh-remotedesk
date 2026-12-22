@@ -46,7 +46,7 @@ class EnhancementsTest {
 
         assertTrue(settings.keepScreenOn)
         assertFalse(settings.autoKeyboard)
-        assertEquals(TouchMode.POINTER, settings.defaultTouchMode)
+        assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
     }
 
@@ -63,6 +63,26 @@ class EnhancementsTest {
         assertTrue(settings.autoKeyboard)
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
+    }
+
+    @Test
+    fun appSettingsFromStoredDefaultsTouchpadWhenAbsentOrInvalid() {
+        val settings = AppSettings.fromStored(
+            keepScreenOn = null,
+            autoKeyboard = null,
+            touchModeName = "not-a-mode",
+            resolutionModeName = null,
+        )
+
+        assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
+        assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
+    }
+
+    @Test
+    fun profileDefaultTouchModeIsTouchpad() {
+        val profile = ConnectionProfile(id = "1", host = "pc.local", username = "usuario")
+
+        assertEquals(TouchMode.TOUCHPAD, profile.touchMode)
     }
 
     @Test
