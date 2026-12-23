@@ -7,21 +7,27 @@ import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,9 +68,13 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -80,6 +91,7 @@ import io.github.markusai.dshremotedesk.rdpbridge.SessionStatus
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,6 +118,14 @@ fun SessionScreen(
     var lastInteractionMs by remember { mutableStateOf(0L) }
     var stickyModifiers by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var keyBarVisible by rememberSaveable { mutableStateOf(false) }
+    var menuX by remember { mutableIntStateOf(0) }
+    var menuY by remember { mutableIntStateOf(0) }
+    var menuW by remember { mutableIntStateOf(0) }
+    var menuH by remember { mutableIntStateOf(0) }
+    var containerW by remember { mutableIntStateOf(0) }
+    var containerH by remember { mutableIntStateOf(0) }
+    var menuPositioned by remember { mutableStateOf(false) }
+    var menuDragging by remember { mutableStateOf(false) }
 
     fun releaseStickyModifiers() {
         stickyModifiers.forEach { engine.sendKey(it, false) }
@@ -178,8 +198,8 @@ fun SessionScreen(
         }
     }
 
-    LaunchedEffect(interactionTick, state.status, chromeVisible) {
-        if (state.status == SessionStatus.CONNECTED && chromeVisible) {
+    LaunchedEffect(interactionTick, state.status, chromeVisible, menuDragging) {
+        if (state.status == SessionStatus.CONNECTED && chromeVisible && !menuDragging) {
             delay(3000)
             chromeVisible = false
         }
@@ -241,9 +261,37 @@ fun SessionScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val menuMarginPx = with(density) { 12.dp.toPx() }
+    val menuTopInsetPx = with(density) {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
+    }
+    val menuBottomInsetPx = with(density) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
+    }
+
+    LaunchedEffect(containerW, containerH, menuW, menuH) {
+        if (containerW <= 0 || containerH <= 0 || menuW <= 0 || menuH <= 0) return@LaunchedEffect
+        val maxX = (containerW - menuW).coerceAtLeast(0)
+        val minY = (menuTopInsetPx + menuMarginPx).toInt()
+        val maxY = (containerH - menuH - menuBottomInsetPx - menuMarginPx).toInt().coerceAtLeast(minY)
+        if (!menuPositioned) {
+            menuX = (containerW - menuW - menuMarginPx).toInt().coerceIn(0, maxX)
+            menuY = minY
+            menuPositioned = true
+        } else {
+            menuX = menuX.coerceIn(0, maxX)
+            menuY = menuY.coerceIn(minY, maxY)
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { size ->
+                containerW = size.width
+                containerH = size.height
+            }
             // Preto fixo e documentado: é a cor das faixas ao redor da área remota.
             .background(Color.Black),
     ) {
@@ -295,50 +343,98 @@ fun SessionScreen(
             (state.status == SessionStatus.CONNECTING || state.status == SessionStatus.CONNECTED)
         AnimatedVisibility(
             visible = showChrome,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 }),
-            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset { IntOffset(menuX, menuY) },
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                modifier = Modifier.onSizeChanged { size ->
+                    menuW = size.width
+                    menuH = size.height
+                },
             ) {
-                // Estado fora do alcance do dedo: capsula informativa, sem clique.
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
-                    modifier = Modifier.align(Alignment.TopStart),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(
-                                    color = when (state.status) {
-                                        SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
-                                        SessionStatus.FAILED -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.tertiary
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .pointerInput(containerW, containerH, menuW, menuH) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        menuDragging = true
+                                        chromeVisible = true
                                     },
-                                    shape = CircleShape,
-                                ),
-                        )
-                        Text(
-                            text = statusLabel(state.status),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 6.dp),
+                                    onDragEnd = {
+                                        val maxX = (containerW - menuW).coerceAtLeast(0)
+                                        val minY = (menuTopInsetPx + menuMarginPx).toInt()
+                                        val maxY = (containerH - menuH - menuBottomInsetPx - menuMarginPx)
+                                            .toInt().coerceAtLeast(minY)
+                                        val centerX = menuX + menuW / 2f
+                                        val centerY = menuY + menuH / 2f
+                                        menuX = if (centerX < containerW / 2f) {
+                                            menuMarginPx.toInt().coerceAtMost(maxX)
+                                        } else {
+                                            (containerW - menuW - menuMarginPx).toInt().coerceAtLeast(0)
+                                        }
+                                        menuY = if (centerY < containerH / 2f) minY else maxY
+                                        menuDragging = false
+                                        chromeVisible = true
+                                        interactionTick++
+                                    },
+                                    onDragCancel = {
+                                        menuDragging = false
+                                        interactionTick++
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val maxX = (containerW - menuW).coerceAtLeast(0)
+                                        val minY = (menuTopInsetPx + menuMarginPx).toInt()
+                                        val maxY = (containerH - menuH - menuBottomInsetPx - menuMarginPx)
+                                            .toInt().coerceAtLeast(minY)
+                                        menuX = (menuX + dragAmount.x.roundToInt()).coerceIn(0, maxX)
+                                        menuY = (menuY + dragAmount.y.roundToInt()).coerceIn(minY, maxY)
+                                        chromeVisible = true
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Menu,
+                            contentDescription = stringResource(R.string.drag_menu_handle),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                }
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(
+                                color = when (state.status) {
+                                    SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
+                                    SessionStatus.FAILED -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.tertiary
+                                },
+                                shape = CircleShape,
+                            ),
+                    )
+                    Text(
+                        text = statusLabel(state.status),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = 6.dp, end = 8.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                            ),
+                    )
                     SessionIconButton(
                         icon = KeyboardIcon,
                         contentDescription = stringResource(R.string.show_keyboard),

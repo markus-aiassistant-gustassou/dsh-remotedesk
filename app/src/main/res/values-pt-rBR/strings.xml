@@ -74,5 +74,6 @@
     <string name="microphone_helper">Permite o computador gravar pelo microfone do celular. Vale a partir da próxima conexão.</string>
     <string name="microphone_permission_denied">A permissão do microfone foi negada, então o microfone fica desligado.</string>
     <string name="keybar_label">Barra de teclas especiais</string>
+    <string name="drag_menu_handle">Mover menu</string>
     <string name="keyboard_label">Teclado</string>
 </resources>

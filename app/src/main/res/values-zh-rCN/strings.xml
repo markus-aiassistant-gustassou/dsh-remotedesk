@@ -74,5 +74,6 @@
     <string name="microphone_helper">允许计算机通过手机麦克风录音。下次连接起生效。</string>
     <string name="microphone_permission_denied">麦克风权限被拒绝，因此麦克风保持关闭。</string>
     <string name="keybar_label">特殊按键栏</string>
+    <string name="drag_menu_handle">移动菜单</string>
     <string name="keyboard_label">键盘</string>
 </resources>

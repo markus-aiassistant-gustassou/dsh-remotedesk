@@ -16,6 +16,15 @@ object PointerMath {
     const val SCROLL_STEP_PX = 72f
     const val MAX_NOTCHES_PER_MOVE = 3
 
+    /** Altura visual alvo do cursor desenhado, em dp, nos dois formatos. */
+    const val CURSOR_TARGET_HEIGHT_DP = 18f
+
+    /** Altura do desenho da seta padrao em unidades dp (o caminho vai de 2 a 22). */
+    const val DEFAULT_CURSOR_HEIGHT_DP = 20f
+
+    const val MIN_ZOOM = 1f
+    const val MAX_ZOOM = 4f
+
     fun touchpadDelta(viewDeltaPx: Float, scale: Float, sensitivity: Float = TOUCHPAD_SENSITIVITY): Float {
         if (scale <= 0f) return 0f
         return viewDeltaPx * sensitivity / scale
@@ -48,6 +57,59 @@ object PointerMath {
      * Com tamanho anterior, a proporcao e preservada e o ponto e limitado
      * as bordas da area nova.
      */
+    /**
+     * Escala de desenho do cursor vindo do servidor para ele ocupar a
+     * altura visual alvo em qualquer densidade e qualquer tamanho original.
+     */
+    fun cursorScale(
+        density: Float,
+        bitmapHeightPx: Int,
+        targetHeightDp: Float = CURSOR_TARGET_HEIGHT_DP,
+    ): Float {
+        if (density <= 0f || bitmapHeightPx <= 0) return 0f
+        return targetHeightDp * density / bitmapHeightPx
+    }
+
+    /** Escala de desenho da seta padrao para a mesma altura visual alvo. */
+    fun defaultCursorScale(density: Float, targetHeightDp: Float = CURSOR_TARGET_HEIGHT_DP): Float {
+        if (density <= 0f) return 0f
+        return density * targetHeightDp / DEFAULT_CURSOR_HEIGHT_DP
+    }
+
+    /** Zoom resultante de um passo de pinca, limitado ao intervalo valido. */
+    fun pinchZoom(zoom: Float, distanceRatio: Float): Float {
+        if (distanceRatio <= 0f) return zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        return (zoom * distanceRatio).coerceIn(MIN_ZOOM, MAX_ZOOM)
+    }
+
+    /**
+     * Deslocamento depois de mudar a escala mantendo fixo o ponto remoto
+     * que esta sob a ancora (o ponto medio entre os dedos, na pinca).
+     */
+    fun zoomKeepingAnchor(
+        offsetX: Float,
+        offsetY: Float,
+        anchorX: Float,
+        anchorY: Float,
+        oldScale: Float,
+        newScale: Float,
+    ): Pair<Float, Float> {
+        if (oldScale <= 0f || newScale <= 0f) return offsetX to offsetY
+        val ratio = newScale / oldScale
+        return (anchorX - (anchorX - offsetX) * ratio) to (anchorY - (anchorY - offsetY) * ratio)
+    }
+
+    /**
+     * Limita o deslocamento de um eixo: centraliza quando a dimensao
+     * ampliada cabe na tela; quando excede, o deslocamento fica entre a
+     * borda (zero) e a tela menos a dimensao.
+     */
+    fun clampPan(offset: Float, scaledSize: Float, viewSize: Float): Float {
+        if (viewSize <= 0f) return offset
+        if (scaledSize <= viewSize) return (viewSize - scaledSize) / 2f
+        return offset.coerceIn(viewSize - scaledSize, 0f)
+    }
+
     fun preservedCursor(
         oldX: Float,
         oldY: Float,

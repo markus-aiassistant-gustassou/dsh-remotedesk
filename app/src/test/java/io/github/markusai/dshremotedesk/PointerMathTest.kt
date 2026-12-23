@@ -85,6 +85,57 @@ class PointerMathTest {
     }
 
     @Test
+    fun cursorScaleTargetsFixedVisualHeight() {
+        // Bitmap de 32px com densidade 2: altura visual alvo de 18dp = 36px.
+        assertEquals(1.125f, PointerMath.cursorScale(density = 2f, bitmapHeightPx = 32), 0.001f)
+        assertEquals(36f, PointerMath.cursorScale(2f, 32) * 32, 0.001f)
+    }
+
+    @Test
+    fun cursorScaleWithZeroHeightIsZero() {
+        assertEquals(0f, PointerMath.cursorScale(density = 2f, bitmapHeightPx = 0), 0.001f)
+    }
+
+    @Test
+    fun defaultCursorScaleTargetsSameVisualHeight() {
+        // O desenho padrao tem 20 unidades de altura; alvo de 18dp pede fator 0,9.
+        assertEquals(1.8f, PointerMath.defaultCursorScale(density = 2f), 0.001f)
+    }
+
+    @Test
+    fun zoomKeepingAnchorKeepsRemotePointUnderAnchor() {
+        val (x, y) = PointerMath.zoomKeepingAnchor(
+            offsetX = 0f, offsetY = 0f,
+            anchorX = 540f, anchorY = 960f,
+            oldScale = 0.5f, newScale = 1f,
+        )
+        assertEquals(-540f, x, 0.001f)
+        assertEquals(-960f, y, 0.001f)
+        // O ponto remoto sob a ancora e o mesmo antes e depois.
+        assertEquals((540f - 0f) / 0.5f, (540f - x) / 1f, 0.001f)
+        assertEquals((960f - 0f) / 0.5f, (960f - y) / 1f, 0.001f)
+    }
+
+    @Test
+    fun pinchZoomClampsBetweenOneAndFour() {
+        assertEquals(1f, PointerMath.pinchZoom(2f, 0.1f), 0.001f)
+        assertEquals(4f, PointerMath.pinchZoom(2f, 3f), 0.001f)
+        assertEquals(3f, PointerMath.pinchZoom(2f, 1.5f), 0.001f)
+    }
+
+    @Test
+    fun clampPanCentersWhenImageFits() {
+        assertEquals(100f, PointerMath.clampPan(999f, scaledSize = 800f, viewSize = 1000f), 0.001f)
+    }
+
+    @Test
+    fun clampPanLimitsToEdgesWhenImageOverflows() {
+        assertEquals(0f, PointerMath.clampPan(50f, scaledSize = 2000f, viewSize = 1000f), 0.001f)
+        assertEquals(-1000f, PointerMath.clampPan(-1500f, scaledSize = 2000f, viewSize = 1000f), 0.001f)
+        assertEquals(-500f, PointerMath.clampPan(-500f, scaledSize = 2000f, viewSize = 1000f), 0.001f)
+    }
+
+    @Test
     fun migrationConvertsProfilesOnce() {
         val profiles = listOf(
             ConnectionProfile(id = "1", host = "a.local", username = "u", touchMode = TouchMode.POINTER),

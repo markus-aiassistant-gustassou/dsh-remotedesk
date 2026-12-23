@@ -74,5 +74,6 @@
     <string name="microphone_helper">Lets the computer record from the phone microphone. Applies from the next connection.</string>
     <string name="microphone_permission_denied">Microphone permission was denied, so the microphone stays off.</string>
     <string name="keybar_label">Special keys bar</string>
+    <string name="drag_menu_handle">Move menu</string>
     <string name="keyboard_label">Keyboard</string>
 </resources>

@@ -74,5 +74,6 @@
     <string name="microphone_helper">Permite que el equipo grabe desde el micrófono del teléfono. Se aplica desde la próxima conexión.</string>
     <string name="microphone_permission_denied">Se denegó el permiso del micrófono, por lo que permanece apagado.</string>
     <string name="keybar_label">Barra de teclas especiales</string>
+    <string name="drag_menu_handle">Mover menú</string>
     <string name="keyboard_label">Teclado</string>
 </resources>
