@@ -80,4 +80,7 @@
     <string name="gestures_title">Gestures</string>
     <string name="two_finger_scroll_label">Scroll with two fingers</string>
     <string name="two_finger_scroll_helper">Drag two fingers up or down to scroll the PC page</string>
+    <string name="video_title">Video</string>
+    <string name="setting_avc420">Use AVC420 (save battery)</string>
+    <string name="setting_avc420_helper">The default AVC444 keeps text sharper but uses more battery. Applies from the next connection.</string>
 </resources>

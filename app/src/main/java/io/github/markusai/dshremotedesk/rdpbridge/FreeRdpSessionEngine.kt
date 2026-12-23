@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +18,8 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -40,12 +41,10 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     private val appContext: Context = context.applicationContext
     private val mutableState = MutableStateFlow(SessionUiState())
     private val mutableBitmap = MutableStateFlow<Bitmap?>(null)
-    private val mutableFrameVersion = MutableStateFlow(0L)
     private val mutableCertPrompt = MutableStateFlow<CertificatePrompt?>(null)
 
     override val state: StateFlow<SessionUiState> = mutableState.asStateFlow()
     override val frameBitmap: StateFlow<Bitmap?> = mutableBitmap.asStateFlow()
-    override val frameVersion: StateFlow<Long> = mutableFrameVersion.asStateFlow()
     override val certificatePrompt: StateFlow<CertificatePrompt?> = mutableCertPrompt.asStateFlow()
 
     private val instance = AtomicLong(0L)
@@ -55,9 +54,14 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     private val sessionActive = AtomicBoolean(false)
     private val terminalLatch = AtomicReference<CountDownLatch?>(null)
     private val userDisconnecting = AtomicBoolean(false)
-    private val bitmapLock = Object()
+    internal val bitmapLock = Object()
     private val certLock = Object()
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Fila unica de entrada: LibFreeRDP.send* pode bloquear na thread
+    // principal se a rede oscilar, e a ordem dos eventos precisa valer.
+    private val inputExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "dsh-remotedesk-input").apply { isDaemon = true }
+    }
     private val certPrefs = appContext.getSharedPreferences(CERT_PREFS, Context.MODE_PRIVATE)
 
     @Volatile private var sessionState: SessionState? = null
@@ -68,10 +72,11 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     @Volatile private var currentProfile: ConnectionProfile? = null
     private var certAccepted: Boolean? = null
 
-    @Volatile var onFrameUpdated: ((Rect) -> Unit)? = null
+    @Volatile var onFrameUpdated: ((Int, Int, Int, Int) -> Unit)? = null
 
     @Volatile var onCursorUpdated: (() -> Unit)? = null
     @Volatile private var certRejected = false
+    @Volatile var useAvc420: Boolean = false
     private val cursorLock = Object()
     private var cursorBitmap: Bitmap? = null
     private var cursorHotX = 0
@@ -229,6 +234,21 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     override fun close() {
         disconnect()
         LibFreeRDP.setEventListener(null)
+        inputExecutor.shutdownNow()
+    }
+
+    private fun enqueueInput(inst: Long, action: (Long) -> Unit) {
+        try {
+            inputExecutor.execute {
+                // A sessao pode ter sido liberada entre o enqueue e a
+                // execucao: o ponteiro so vale se ainda for o corrente.
+                if (inst != 0L && instance.get() == inst) {
+                    action(inst)
+                }
+            }
+        } catch (e: Exception) {
+            // Executor encerrado no close(): evento descartado.
+        }
     }
 
     override fun sendPointer(x: Int, y: Int, action: PointerAction) {
@@ -245,21 +265,23 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             PointerAction.SCROLL_UP -> PTR_WHEEL or WHEEL_NOTCH
             PointerAction.SCROLL_DOWN -> PTR_WHEEL or PTR_WHEEL_NEGATIVE or (255 - WHEEL_NOTCH + 1)
         }
-        LibFreeRDP.sendCursorEvent(inst, x.coerceAtLeast(0), y.coerceAtLeast(0), flags)
+        enqueueInput(inst) { LibFreeRDP.sendCursorEvent(it, x.coerceAtLeast(0), y.coerceAtLeast(0), flags) }
     }
 
     override fun sendKey(keyCode: Int, down: Boolean) {
         val inst = instance.get()
         if (inst == 0L) return
-        LibFreeRDP.sendKeyEvent(inst, keyCode, down)
+        enqueueInput(inst) { LibFreeRDP.sendKeyEvent(it, keyCode, down) }
     }
 
     override fun sendText(text: String) {
         val inst = instance.get()
         if (inst == 0L || text.isEmpty()) return
-        for (char in text) {
-            LibFreeRDP.sendUnicodeKeyEvent(inst, char.code, true)
-            LibFreeRDP.sendUnicodeKeyEvent(inst, char.code, false)
+        enqueueInput(inst) { active ->
+            for (char in text) {
+                LibFreeRDP.sendUnicodeKeyEvent(active, char.code, true)
+                LibFreeRDP.sendUnicodeKeyEvent(active, char.code, false)
+            }
         }
     }
 
@@ -267,7 +289,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         val inst = instance.get()
         if (inst == 0L || !clipboardEnabled) return
         if (text == lastRemoteClipboard) return
-        LibFreeRDP.sendClipboardData(inst, text)
+        enqueueInput(inst) { LibFreeRDP.sendClipboardData(it, text) }
     }
 
     override fun respondToCertificate(accepted: Boolean) {
@@ -280,7 +302,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     override fun resize(width: Int, height: Int) {
         val inst = instance.get()
         if (inst == 0L || width <= 0 || height <= 0) return
-        LibFreeRDP.sendMonitorLayout(inst, width, height)
+        enqueueInput(inst) { LibFreeRDP.sendMonitorLayout(it, width, height) }
     }
 
     // Eventos gerais da biblioteca.
@@ -401,12 +423,13 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     override fun OnGraphicsUpdate(x: Int, y: Int, width: Int, height: Int) {
         val inst = instance.get()
         if (inst == 0L) return
+        var updated = false
         synchronized(bitmapLock) {
             val bitmap = mutableBitmap.value ?: return
-            if (LibFreeRDP.updateGraphics(inst, bitmap, x, y, width, height)) {
-                mutableFrameVersion.value += 1L
-                onFrameUpdated?.invoke(Rect(x, y, x + width, y + height))
-            }
+            updated = LibFreeRDP.updateGraphics(inst, bitmap, x, y, width, height)
+        }
+        if (updated) {
+            onFrameUpdated?.invoke(x, y, width, height)
         }
     }
 
@@ -493,6 +516,11 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         } else {
             "$hostForAuthority:${profile.port}"
         }
+        val logLevel = if ((appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            "INFO"
+        } else {
+            "WARN"
+        }
         return Uri.Builder()
             .scheme("freerdp")
             .authority(authority)
@@ -514,11 +542,16 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                 "FreeRDP_ConfigPath:${configDir().absolutePath}," +
                     "FreeRDP_LicenseStorePath:${licenseStoreDir().absolutePath}",
             )
-            .appendQueryParameter("log-level", "INFO")
+            .appendQueryParameter("disp", "")
+            .appendQueryParameter("log-level", logLevel)
             .appendQueryParameter("rfx", "")
             .appendQueryParameter(
                 "gfx",
-                if (LibFreeRDP.hasH264Support()) "AVC444,AVC420,RFX,progressive" else "",
+                when {
+                    !LibFreeRDP.hasH264Support() -> ""
+                    useAvc420 -> "AVC420,RFX,progressive"
+                    else -> "AVC444,AVC420,RFX,progressive"
+                },
             )
             .build()
     }
@@ -536,7 +569,6 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             if (current != null && current.width == width && current.height == height) return
             val config = if (bpp > 16) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
             mutableBitmap.value = Bitmap.createBitmap(width, height, config)
-            mutableFrameVersion.value += 1L
         }
     }
 

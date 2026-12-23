@@ -64,8 +64,6 @@ interface RemoteSessionEngine {
 
     val frameBitmap: StateFlow<Bitmap?>
 
-    val frameVersion: StateFlow<Long>
-
     val certificatePrompt: StateFlow<CertificatePrompt?>
 
     fun connect(
@@ -102,8 +100,6 @@ class UnavailableSessionEngine : RemoteSessionEngine {
     override val state: StateFlow<SessionUiState> = mutableState.asStateFlow()
 
     override val frameBitmap: StateFlow<Bitmap?> = MutableStateFlow(null)
-
-    override val frameVersion: StateFlow<Long> = MutableStateFlow(0L)
 
     override val certificatePrompt: StateFlow<CertificatePrompt?> = MutableStateFlow(null)
 

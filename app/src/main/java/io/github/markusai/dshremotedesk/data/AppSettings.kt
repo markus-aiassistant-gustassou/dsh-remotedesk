@@ -10,6 +10,7 @@ data class AppSettings(
     val defaultTouchMode: TouchMode = TouchMode.TOUCHPAD,
     val defaultResolution: ResolutionMode = ResolutionMode.AUTO,
     val twoFingerScrollEnabled: Boolean = true,
+    val useAvc420: Boolean = false,
 ) {
     companion object {
         fun fromStored(
@@ -18,6 +19,7 @@ data class AppSettings(
             touchModeName: String?,
             resolutionModeName: String?,
             twoFingerScrollEnabled: Boolean? = null,
+            useAvc420: Boolean? = null,
         ): AppSettings = AppSettings(
             keepScreenOn = keepScreenOn ?: true,
             autoKeyboard = autoKeyboard ?: false,
@@ -28,6 +30,7 @@ data class AppSettings(
                 runCatching { ResolutionMode.valueOf(it) }.getOrNull()
             } ?: ResolutionMode.AUTO,
             twoFingerScrollEnabled = twoFingerScrollEnabled ?: true,
+            useAvc420 = useAvc420 ?: false,
         )
     }
 }
@@ -59,6 +62,11 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         } else {
             null
         },
+        useAvc420 = if (preferences.contains(KEY_USE_AVC420)) {
+            preferences.getBoolean(KEY_USE_AVC420, false)
+        } else {
+            null
+        },
     )
 
     override fun save(settings: AppSettings): Boolean = preferences.edit()
@@ -67,6 +75,7 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         .putString(KEY_TOUCH_MODE, settings.defaultTouchMode.name)
         .putString(KEY_RESOLUTION, settings.defaultResolution.name)
         .putBoolean(KEY_TWO_FINGER_SCROLL, settings.twoFingerScrollEnabled)
+        .putBoolean(KEY_USE_AVC420, settings.useAvc420)
         .commit()
 
     private companion object {
@@ -76,5 +85,6 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         const val KEY_TOUCH_MODE = "default_touch_mode_v1"
         const val KEY_RESOLUTION = "default_resolution_v1"
         const val KEY_TWO_FINGER_SCROLL = "two_finger_scroll_v1"
+        const val KEY_USE_AVC420 = "use_avc420_v1"
     }
 }

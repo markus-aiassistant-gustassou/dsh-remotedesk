@@ -80,4 +80,7 @@
     <string name="gestures_title">手势</string>
     <string name="two_finger_scroll_label">双指滚动</string>
     <string name="two_finger_scroll_helper">上下拖动双指可滚动 PC 页面</string>
+    <string name="video_title">视频</string>
+    <string name="setting_avc420">使用 AVC420（省电）</string>
+    <string name="setting_avc420_helper">默认 AVC444 文字更清晰，但更耗电。下次连接起生效。</string>
 </resources>

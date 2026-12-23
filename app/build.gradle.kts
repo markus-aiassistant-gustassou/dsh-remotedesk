@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.markusai.dshremotedesk"
         minSdk = 33
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.3.11"
+        versionCode = 16
+        versionName = "0.3.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

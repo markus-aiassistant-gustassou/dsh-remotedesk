@@ -377,4 +377,40 @@ class PointerMathTest {
         val migrated = migrateTouchModesOnce(profiles, alreadyMigrated = true)
         assertEquals(TouchMode.POINTER, migrated.single().touchMode)
     }
+
+    @Test
+    fun shortcutVirtualKeyMapsLettersAndDigits() {
+        assertEquals(0x43, PointerMath.shortcutVirtualKey('c'))
+        assertEquals(0x56, PointerMath.shortcutVirtualKey('V'))
+        assertEquals(0x41, PointerMath.shortcutVirtualKey('a'))
+        assertEquals(0x5A, PointerMath.shortcutVirtualKey('z'))
+        assertEquals(0x30, PointerMath.shortcutVirtualKey('0'))
+        assertEquals(0x39, PointerMath.shortcutVirtualKey('9'))
+    }
+
+    @Test
+    fun shortcutVirtualKeyRejectsOtherCharacters() {
+        assertEquals(null, PointerMath.shortcutVirtualKey('-'))
+        assertEquals(null, PointerMath.shortcutVirtualKey(' '))
+        assertEquals(null, PointerMath.shortcutVirtualKey('ç'))
+        assertEquals(null, PointerMath.shortcutVirtualKey('\n'))
+    }
+
+    @Test
+    fun shortcutCharFromCommittedAcceptsSingleCharWithOptionalSpace() {
+        assertEquals('c', PointerMath.shortcutCharFromCommitted("c"))
+        assertEquals('C', PointerMath.shortcutCharFromCommitted("C"))
+        assertEquals('1', PointerMath.shortcutCharFromCommitted("1"))
+        assertEquals('r', PointerMath.shortcutCharFromCommitted("r "))
+    }
+
+    @Test
+    fun shortcutCharFromCommittedRejectsWordsAndOtherText() {
+        assertEquals(null, PointerMath.shortcutCharFromCommitted("copy"))
+        assertEquals(null, PointerMath.shortcutCharFromCommitted("cc"))
+        assertEquals(null, PointerMath.shortcutCharFromCommitted("ç "))
+        assertEquals(null, PointerMath.shortcutCharFromCommitted(" "))
+        assertEquals(null, PointerMath.shortcutCharFromCommitted(""))
+        assertEquals(null, PointerMath.shortcutCharFromCommitted("c  "))
+    }
 }

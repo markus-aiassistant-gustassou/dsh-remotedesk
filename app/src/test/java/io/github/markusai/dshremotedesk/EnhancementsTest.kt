@@ -49,6 +49,7 @@ class EnhancementsTest {
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
         assertTrue(settings.twoFingerScrollEnabled)
+        assertFalse(settings.useAvc420)
     }
 
     @Test
@@ -59,6 +60,7 @@ class EnhancementsTest {
             touchModeName = "TOUCHPAD",
             resolutionModeName = "not-a-mode",
             twoFingerScrollEnabled = false,
+            useAvc420 = true,
         )
 
         assertFalse(settings.keepScreenOn)
@@ -66,6 +68,7 @@ class EnhancementsTest {
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
         assertFalse(settings.twoFingerScrollEnabled)
+        assertTrue(settings.useAvc420)
     }
 
     @Test
@@ -76,11 +79,13 @@ class EnhancementsTest {
             touchModeName = "not-a-mode",
             resolutionModeName = null,
             twoFingerScrollEnabled = null,
+            useAvc420 = null,
         )
 
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
         assertTrue(settings.twoFingerScrollEnabled)
+        assertFalse(settings.useAvc420)
     }
 
     @Test

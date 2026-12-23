@@ -135,6 +135,8 @@ fun SessionScreen(
     autoKeyboard: Boolean = false,
     twoFingerScrollEnabled: Boolean = true,
     onTwoFingerScrollChange: (Boolean) -> Unit = {},
+    useAvc420: Boolean = false,
+    onUseAvc420Change: (Boolean) -> Unit = {},
 ) {
     val state by engine.state.collectAsState()
     val bitmap by engine.frameBitmap.collectAsState()
@@ -530,14 +532,25 @@ fun SessionScreen(
                 RemoteSurfaceView(viewContext).also { view ->
                     remoteView = view
                     view.onPointer = engine::sendPointer
-                    view.onTextInput = { text -> withStickyModifiers { engine.sendText(text) } }
-                    view.onSpecialKey = { vk, down ->
-                        val modifierKeys = setOf(0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C)
-                        if (vk in modifierKeys) {
-                            engine.sendKey(vk, down)
-                        } else if (down) {
-                            pressVirtualKey(vk)
+                    view.onTextInput = { text ->
+                        // Com Ctrl/Alt/Win travado, letra e digito precisam
+                        // sair como tecla comum: texto Unicode chega sem
+                        // modificador e o atalho nao acontece no Windows.
+                        // O teclado virtual confirma a letra as vezes junto
+                        // com o espaco seguinte ("c "): o espaco nao sai.
+                        val shortcutVk = PointerMath.shortcutCharFromCommitted(text)
+                            ?.let { PointerMath.shortcutVirtualKey(it) }
+                        if (stickyModifiers.isNotEmpty() && shortcutVk != null) {
+                            pressVirtualKey(shortcutVk)
+                        } else {
+                            withStickyModifiers { engine.sendText(text) }
                         }
+                    }
+                    // Tecla fisica ou de hardware: encaminha down e up
+                    // como vier, para segurar seta repetir a acao no PC em
+                    // vez de virar toques completos a cada repeticao.
+                    view.onSpecialKey = { vk, down ->
+                        engine.sendKey(vk, down)
                     }
                     view.cursorProvider = {
                         (engine as? FreeRdpSessionEngine)?.cursorSnapshot()
@@ -553,8 +566,10 @@ fun SessionScreen(
                     view.touchMode = profile.touchMode
                     view.twoFingerScrollEnabled = twoFingerScrollEnabled
                     if (engine is FreeRdpSessionEngine) {
-                        engine.onFrameUpdated = { dirty ->
-                            view.post { view.invalidateFrame(dirty) }
+                        engine.useAvc420 = useAvc420
+                        view.frameLock = engine.bitmapLock
+                        engine.onFrameUpdated = { frameX, frameY, frameW, frameH ->
+                            view.addDirtyFrame(frameX, frameY, frameW, frameH)
                         }
                         engine.onCursorUpdated = {
                             view.post { view.invalidate() }
@@ -565,6 +580,7 @@ fun SessionScreen(
             update = { view ->
                 view.touchMode = profile.touchMode
                 view.twoFingerScrollEnabled = twoFingerScrollEnabled
+                (engine as? FreeRdpSessionEngine)?.useAvc420 = useAvc420
                 view.setBitmap(bitmap)
             },
             modifier = Modifier.fillMaxSize(),
@@ -915,6 +931,43 @@ fun SessionScreen(
                             checked = twoFingerScrollEnabled,
                             onCheckedChange = { enabled ->
                                 onTwoFingerScrollChange(enabled)
+                                interactionTick++
+                            },
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.video_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.setting_avc420))
+                            Text(
+                                text = stringResource(R.string.setting_avc420_helper),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = useAvc420,
+                            onCheckedChange = { enabled ->
+                                onUseAvc420Change(enabled)
                                 interactionTick++
                             },
                         )

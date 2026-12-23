@@ -51,6 +51,7 @@ fun SettingsScreen(
     var autoKeyboard by rememberSaveable { mutableStateOf(initial.autoKeyboard) }
     var touchName by rememberSaveable { mutableStateOf(initial.defaultTouchMode.name) }
     var resolutionName by rememberSaveable { mutableStateOf(initial.defaultResolution.name) }
+    var useAvc420 by rememberSaveable { mutableStateOf(initial.useAvc420) }
 
     fun persist() {
         onSave(
@@ -60,6 +61,7 @@ fun SettingsScreen(
                 defaultTouchMode = TouchMode.valueOf(touchName),
                 defaultResolution = ResolutionMode.valueOf(resolutionName),
                 twoFingerScrollEnabled = initial.twoFingerScrollEnabled,
+                useAvc420 = useAvc420,
             ),
         )
     }
@@ -104,6 +106,15 @@ fun SettingsScreen(
                     checked = autoKeyboard,
                     onCheckedChange = {
                         autoKeyboard = it
+                        persist()
+                    },
+                )
+                SettingSwitchRow(
+                    labelRes = R.string.setting_avc420,
+                    helperRes = R.string.setting_avc420_helper,
+                    checked = useAvc420,
+                    onCheckedChange = {
+                        useAvc420 = it
                         persist()
                     },
                 )

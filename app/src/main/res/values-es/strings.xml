@@ -80,4 +80,7 @@
     <string name="gestures_title">Gestos</string>
     <string name="two_finger_scroll_label">Desplazar con dos dedos</string>
     <string name="two_finger_scroll_helper">Arrastra dos dedos hacia arriba o abajo para desplazar la página del PC</string>
+    <string name="video_title">Vídeo</string>
+    <string name="setting_avc420">Usar AVC420 (ahorrar batería)</string>
+    <string name="setting_avc420_helper">El valor predeterminado AVC444 mantiene el texto más nítido, pero gasta más batería. Se aplica desde la próxima conexión.</string>
 </resources>

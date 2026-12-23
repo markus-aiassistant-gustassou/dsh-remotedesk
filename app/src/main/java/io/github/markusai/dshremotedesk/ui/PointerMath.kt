@@ -76,6 +76,37 @@ object PointerMath {
     }
 
     /**
+     * Codigo virtual para atalho de teclado com modificador travado.
+     *
+     * Texto Unicode nao carrega modificador para o Windows: com Ctrl
+     * pressionado, digitar a letra precisa sair como tecla comum para o
+     * atalho (Ctrl+C, Ctrl+V) acontecer. So letras e digitos ASCII tem
+     * correspondencia direta; o resto continua como texto.
+     */
+    fun shortcutVirtualKey(char: Char): Int? = when (char) {
+        in 'A'..'Z' -> char.code
+        in 'a'..'z' -> char.uppercaseChar().code
+        in '0'..'9' -> char.code
+        else -> null
+    }
+
+    /**
+     * Caractere de atalho num texto recem-confirmado pelo teclado virtual.
+     *
+     * O teclado mantem a letra em composicao e so entrega ao app na
+     * confirmacao, muitas vezes junto com o espaco digitado em seguida
+     * ("c "). Um caractere alfanumerico sozinho, ou seguido de um unico
+     * espaco, e atalho de uma tecla; palavra confirma nao e.
+     */
+    fun shortcutCharFromCommitted(text: String): Char? {
+        if (text.isEmpty() || text.length > 2) return null
+        val first = text[0]
+        if (shortcutVirtualKey(first) == null) return null
+        if (text.length == 2 && text[1] != ' ') return null
+        return first
+    }
+
+    /**
      * Converte pixels acumulados de rolagem em entalhes inteiros.
      *
      * Retorna os entalhes com sinal (positivo para baixo, negativo para

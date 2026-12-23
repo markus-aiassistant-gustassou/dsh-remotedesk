@@ -19,6 +19,7 @@ import android.view.inputmethod.InputMethodManager
 import io.github.markusai.dshremotedesk.model.TouchMode
 import io.github.markusai.dshremotedesk.rdpbridge.PointerAction
 import io.github.markusai.dshremotedesk.rdpbridge.RemoteCursor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -31,6 +32,9 @@ class RemoteSurfaceView(context: Context) : View(context) {
     var onSizeMeasured: ((Int, Int) -> Unit)? = null
     var onUserInteraction: (() -> Unit)? = null
     var cursorProvider: (() -> RemoteCursor?)? = null
+    // Cadeado compartilhado com o motor: a escrita nativa dos pixels e o
+    // desenho leem o mesmo Bitmap. Sem ele, um frame pode sair rasgado.
+    var frameLock: Any? = null
 
     var touchMode: TouchMode = TouchMode.TOUCHPAD
         set(value) {
@@ -101,6 +105,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
     private var leftButtonDown = false
     private var longPressHandled = false
     private var twoFingerTapHandled = false
+    private var twoFingerGestureDone = false
     private var pinching = false
     private var pinchDistance = 0f
     private var pinchStartDistance = 0f
@@ -111,6 +116,9 @@ class RemoteSurfaceView(context: Context) : View(context) {
     private var lastTwoFingerX = 0f
     private var lastTwoFingerY = 0f
     private var scrollAccumulator = 0f
+    private val dirtyLock = Object()
+    private val pendingDirtyRect = Rect()
+    private val framePostScheduled = AtomicBoolean(false)
 
     private val longPressRunnable = Runnable {
         if (pinching || twoFingerTapHandled) return@Runnable
@@ -141,6 +149,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
         val oldWidth = bitmap?.width ?: 0
         val oldHeight = bitmap?.height ?: 0
         bitmap = newBitmap
+        synchronized(dirtyLock) { pendingDirtyRect.setEmpty() }
         if (oldWidth > 0 && oldHeight > 0 && width > 0 && height > 0) {
             val newImage = newBitmap
             if (newImage != null && newImage.width > 0 && newImage.height > 0) {
@@ -167,10 +176,6 @@ class RemoteSurfaceView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun onFrameVersionChanged() {
-        invalidate()
-    }
-
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         updateTransform()
@@ -183,6 +188,8 @@ class RemoteSurfaceView(context: Context) : View(context) {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             moveCallbackScheduled = false
         }
+        framePostScheduled.set(false)
+        synchronized(dirtyLock) { pendingDirtyRect.setEmpty() }
         super.onDetachedFromWindow()
     }
 
@@ -191,6 +198,30 @@ class RemoteSurfaceView(context: Context) : View(context) {
         val manager = context.getSystemService(InputMethodManager::class.java) ?: return
         manager.restartInput(this)
         manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun addDirtyFrame(remoteX: Int, remoteY: Int, remoteWidth: Int, remoteHeight: Int) {
+        synchronized(dirtyLock) {
+            pendingDirtyRect.union(
+                remoteX,
+                remoteY,
+                remoteX + remoteWidth,
+                remoteY + remoteHeight,
+            )
+        }
+        if (framePostScheduled.compareAndSet(false, true)) {
+            post {
+                framePostScheduled.set(false)
+                val snapshot = Rect()
+                synchronized(dirtyLock) {
+                    snapshot.set(pendingDirtyRect)
+                    pendingDirtyRect.setEmpty()
+                }
+                if (!snapshot.isEmpty) {
+                    invalidateFrame(snapshot)
+                }
+            }
+        }
     }
 
     fun invalidateFrame(remoteDirty: Rect?) {
@@ -223,7 +254,12 @@ class RemoteSurfaceView(context: Context) : View(context) {
         super.onDraw(canvas)
         val image = bitmap ?: return
         destRect.set(offsetX, offsetY, offsetX + image.width * scale(), offsetY + image.height * scale())
-        canvas.drawBitmap(image, null, destRect, paint)
+        val lock = frameLock
+        if (lock != null) {
+            synchronized(lock) { canvas.drawBitmap(image, null, destRect, paint) }
+        } else {
+            canvas.drawBitmap(image, null, destRect, paint)
+        }
         drawRemoteCursor(canvas)
     }
 
@@ -273,6 +309,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
                 lastTouchY = event.y
                 longPressHandled = false
                 twoFingerTapHandled = false
+                twoFingerGestureDone = false
                 twoFingerMode = PointerMath.TwoFingerDecision.UNDECIDED
                 pinching = false
                 if (touchMode == TouchMode.POINTER) {
@@ -303,6 +340,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
                     // disparar no encoste roubaria o comeco de uma pinca rapida.
                     secondDownTimeMs = SystemClock.uptimeMillis()
                     pinching = true
+                    twoFingerGestureDone = false
                     twoFingerMode = PointerMath.TwoFingerDecision.UNDECIDED
                     pinchDistance = pointerDistance(event)
                     pinchStartDistance = pinchDistance
@@ -422,6 +460,16 @@ class RemoteSurfaceView(context: Context) : View(context) {
                         onPointer?.invoke(x, y, PointerAction.RIGHT_UP)
                         twoFingerTapHandled = true
                     }
+                    // O dedo que fica vira a referencia do proximo
+                    // movimento de um dedo. Sem isto, o delta seria
+                    // calculado contra o ponto medio antigo e o cursor
+                    // saltaria ao soltar o segundo dedo.
+                    val remainingIndex = if (event.actionIndex == 0) 1 else 0
+                    if (event.pointerCount > remainingIndex) {
+                        lastTouchX = event.getX(remainingIndex)
+                        lastTouchY = event.getY(remainingIndex)
+                    }
+                    twoFingerGestureDone = true
                     pinching = false
                     twoFingerMode = PointerMath.TwoFingerDecision.UNDECIDED
                     scrollAccumulator = 0f
@@ -435,7 +483,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
                 val duration = SystemClock.uptimeMillis() - downTimeMs
                 val moved = hypot(event.x - downX, event.y - downY)
                 when {
-                    pinching || twoFingerTapHandled || longPressHandled -> Unit
+                    pinching || twoFingerTapHandled || twoFingerGestureDone || longPressHandled -> Unit
                     touchMode == TouchMode.TOUCHPAD && duration < TAP_MS && moved < TAP_SLOP_PX -> {
                         onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_DOWN)
                         onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), PointerAction.LEFT_UP)

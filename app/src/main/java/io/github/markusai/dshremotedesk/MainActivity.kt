@@ -172,6 +172,13 @@ private fun AppRoot(
                         appSettings = saved
                     }
                 },
+                useAvc420 = appSettings.useAvc420,
+                onUseAvc420Change = { enabled ->
+                    val saved = appSettings.copy(useAvc420 = enabled)
+                    if (onSaveSettings(saved)) {
+                        appSettings = saved
+                    }
+                },
             )
         }
     }
