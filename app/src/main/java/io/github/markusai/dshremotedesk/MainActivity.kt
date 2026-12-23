@@ -158,6 +158,13 @@ private fun AppRoot(
                 onDisconnect = { screen = Screen.List },
                 keepScreenOn = appSettings.keepScreenOn,
                 autoKeyboard = appSettings.autoKeyboard,
+                twoFingerScrollEnabled = appSettings.twoFingerScrollEnabled,
+                onTwoFingerScrollChange = { enabled ->
+                    val saved = appSettings.copy(twoFingerScrollEnabled = enabled)
+                    if (onSaveSettings(saved)) {
+                        appSettings = saved
+                    }
+                },
             )
         }
     }

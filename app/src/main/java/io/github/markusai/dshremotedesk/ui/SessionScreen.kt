@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,11 +56,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -129,6 +133,8 @@ fun SessionScreen(
     modifier: Modifier = Modifier,
     keepScreenOn: Boolean = true,
     autoKeyboard: Boolean = false,
+    twoFingerScrollEnabled: Boolean = true,
+    onTwoFingerScrollChange: (Boolean) -> Unit = {},
 ) {
     val state by engine.state.collectAsState()
     val bitmap by engine.frameBitmap.collectAsState()
@@ -151,6 +157,7 @@ fun SessionScreen(
     var lastInteractionMs by remember { mutableStateOf(0L) }
     var stickyModifiers by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var keyBarVisible by rememberSaveable { mutableStateOf(false) }
+    var sessionSettingsVisible by rememberSaveable { mutableStateOf(false) }
     var menuPosX by remember { mutableFloatStateOf(0f) }
     var menuPosY by remember { mutableFloatStateOf(0f) }
     var menuW by remember { mutableIntStateOf(0) }
@@ -371,6 +378,10 @@ fun SessionScreen(
     BackHandler(
         enabled = state.status == SessionStatus.CONNECTING || state.status == SessionStatus.CONNECTED,
     ) {
+        if (sessionSettingsVisible) {
+            sessionSettingsVisible = false
+            return@BackHandler
+        }
         if (keyBarVisible) {
             keyBarVisible = false
             firstBackAtMs = 0L
@@ -529,6 +540,7 @@ fun SessionScreen(
                         }
                     }
                     view.touchMode = profile.touchMode
+                    view.twoFingerScrollEnabled = twoFingerScrollEnabled
                     if (engine is FreeRdpSessionEngine) {
                         engine.onFrameUpdated = { dirty ->
                             view.post { view.invalidateFrame(dirty) }
@@ -541,6 +553,7 @@ fun SessionScreen(
             },
             update = { view ->
                 view.touchMode = profile.touchMode
+                view.twoFingerScrollEnabled = twoFingerScrollEnabled
                 view.setBitmap(bitmap)
             },
             modifier = Modifier.fillMaxSize(),
@@ -677,6 +690,14 @@ fun SessionScreen(
                                 contentDescription = stringResource(R.string.keybar_label),
                                 onClick = {
                                     keyBarVisible = !keyBarVisible
+                                    interactionTick++
+                                },
+                            )
+                            SessionIconButton(
+                                icon = Icons.Filled.Settings,
+                                contentDescription = stringResource(R.string.settings_title),
+                                onClick = {
+                                    sessionSettingsVisible = true
                                     interactionTick++
                                 },
                             )
@@ -836,6 +857,57 @@ fun SessionScreen(
             )
         }
 
+    }
+
+    if (sessionSettingsVisible) {
+        ModalBottomSheet(
+            onDismissRequest = { sessionSettingsVisible = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.gestures_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.two_finger_scroll_label))
+                            Text(
+                                text = stringResource(R.string.two_finger_scroll_helper),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = twoFingerScrollEnabled,
+                            onCheckedChange = { enabled ->
+                                onTwoFingerScrollChange(enabled)
+                                interactionTick++
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 
     certificatePrompt?.let { prompt ->

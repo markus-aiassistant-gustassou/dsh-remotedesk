@@ -9,6 +9,7 @@ data class AppSettings(
     val autoKeyboard: Boolean = false,
     val defaultTouchMode: TouchMode = TouchMode.TOUCHPAD,
     val defaultResolution: ResolutionMode = ResolutionMode.AUTO,
+    val twoFingerScrollEnabled: Boolean = true,
 ) {
     companion object {
         fun fromStored(
@@ -16,6 +17,7 @@ data class AppSettings(
             autoKeyboard: Boolean?,
             touchModeName: String?,
             resolutionModeName: String?,
+            twoFingerScrollEnabled: Boolean? = null,
         ): AppSettings = AppSettings(
             keepScreenOn = keepScreenOn ?: true,
             autoKeyboard = autoKeyboard ?: false,
@@ -25,6 +27,7 @@ data class AppSettings(
             defaultResolution = resolutionModeName?.let {
                 runCatching { ResolutionMode.valueOf(it) }.getOrNull()
             } ?: ResolutionMode.AUTO,
+            twoFingerScrollEnabled = twoFingerScrollEnabled ?: true,
         )
     }
 }
@@ -51,6 +54,11 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         },
         touchModeName = preferences.getString(KEY_TOUCH_MODE, null),
         resolutionModeName = preferences.getString(KEY_RESOLUTION, null),
+        twoFingerScrollEnabled = if (preferences.contains(KEY_TWO_FINGER_SCROLL)) {
+            preferences.getBoolean(KEY_TWO_FINGER_SCROLL, true)
+        } else {
+            null
+        },
     )
 
     override fun save(settings: AppSettings): Boolean = preferences.edit()
@@ -58,6 +66,7 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         .putBoolean(KEY_AUTO_KEYBOARD, settings.autoKeyboard)
         .putString(KEY_TOUCH_MODE, settings.defaultTouchMode.name)
         .putString(KEY_RESOLUTION, settings.defaultResolution.name)
+        .putBoolean(KEY_TWO_FINGER_SCROLL, settings.twoFingerScrollEnabled)
         .commit()
 
     private companion object {
@@ -66,5 +75,6 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         const val KEY_AUTO_KEYBOARD = "auto_keyboard_v1"
         const val KEY_TOUCH_MODE = "default_touch_mode_v1"
         const val KEY_RESOLUTION = "default_resolution_v1"
+        const val KEY_TWO_FINGER_SCROLL = "two_finger_scroll_v1"
     }
 }

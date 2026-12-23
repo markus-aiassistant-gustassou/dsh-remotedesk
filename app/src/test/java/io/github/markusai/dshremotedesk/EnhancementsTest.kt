@@ -48,6 +48,7 @@ class EnhancementsTest {
         assertFalse(settings.autoKeyboard)
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
+        assertTrue(settings.twoFingerScrollEnabled)
     }
 
     @Test
@@ -57,12 +58,14 @@ class EnhancementsTest {
             autoKeyboard = true,
             touchModeName = "TOUCHPAD",
             resolutionModeName = "not-a-mode",
+            twoFingerScrollEnabled = false,
         )
 
         assertFalse(settings.keepScreenOn)
         assertTrue(settings.autoKeyboard)
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
+        assertFalse(settings.twoFingerScrollEnabled)
     }
 
     @Test
@@ -72,10 +75,12 @@ class EnhancementsTest {
             autoKeyboard = null,
             touchModeName = "not-a-mode",
             resolutionModeName = null,
+            twoFingerScrollEnabled = null,
         )
 
         assertEquals(TouchMode.TOUCHPAD, settings.defaultTouchMode)
         assertEquals(ResolutionMode.AUTO, settings.defaultResolution)
+        assertTrue(settings.twoFingerScrollEnabled)
     }
 
     @Test

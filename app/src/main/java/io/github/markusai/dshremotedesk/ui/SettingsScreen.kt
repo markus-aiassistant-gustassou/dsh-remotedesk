@@ -59,6 +59,7 @@ fun SettingsScreen(
                 autoKeyboard = autoKeyboard,
                 defaultTouchMode = TouchMode.valueOf(touchName),
                 defaultResolution = ResolutionMode.valueOf(resolutionName),
+                twoFingerScrollEnabled = initial.twoFingerScrollEnabled,
             ),
         )
     }

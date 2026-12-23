@@ -77,4 +77,7 @@
     <string name="drag_menu_handle">移动菜单</string>
     <string name="back_disconnect_hint">再次按返回键断开连接</string>
     <string name="keyboard_label">键盘</string>
+    <string name="gestures_title">手势</string>
+    <string name="two_finger_scroll_label">双指滚动</string>
+    <string name="two_finger_scroll_helper">上下拖动双指可滚动 PC 页面</string>
 </resources>

@@ -41,6 +41,14 @@ class RemoteSurfaceView(context: Context) : View(context) {
             invalidate()
         }
 
+    var twoFingerScrollEnabled: Boolean = true
+        set(value) {
+            // Mesmo padrao do touchMode: repetir o mesmo valor a cada
+            // recomposicao nao pode ter efeito colateral nenhum.
+            if (field == value) return
+            field = value
+        }
+
     private var bitmap: Bitmap? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val destRect = RectF()
@@ -333,10 +341,7 @@ class RemoteSurfaceView(context: Context) : View(context) {
                     lastTwoFingerX = middleX
                     lastTwoFingerY = middleY
                     if (!pinchDistanceChanged) {
-                        if (zoom > PointerMath.MIN_ZOOM) {
-                            panX += deltaX
-                            panY += deltaY
-                        } else {
+                        if (twoFingerScrollEnabled) {
                             scrollAccumulator += deltaY
                             val (notches, remainder) = PointerMath.consumeScroll(scrollAccumulator)
                             scrollAccumulator = remainder
@@ -346,6 +351,9 @@ class RemoteSurfaceView(context: Context) : View(context) {
                                     onPointer?.invoke(cursorX.roundToInt(), cursorY.roundToInt(), action)
                                 }
                             }
+                        } else if (zoom > PointerMath.MIN_ZOOM) {
+                            panX += deltaX
+                            panY += deltaY
                         }
                     }
                     updateTransform()

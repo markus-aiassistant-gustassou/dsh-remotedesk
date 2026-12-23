@@ -77,4 +77,7 @@
     <string name="drag_menu_handle">Mover menu</string>
     <string name="back_disconnect_hint">Pressione voltar mais uma vez para desconectar</string>
     <string name="keyboard_label">Teclado</string>
+    <string name="gestures_title">Gestos</string>
+    <string name="two_finger_scroll_label">Rolar com dois dedos</string>
+    <string name="two_finger_scroll_helper">Arraste dois dedos para cima ou para baixo para rolar a página do PC</string>
 </resources>

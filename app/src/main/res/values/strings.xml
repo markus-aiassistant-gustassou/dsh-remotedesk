@@ -77,4 +77,7 @@
     <string name="drag_menu_handle">Move menu</string>
     <string name="back_disconnect_hint">Press back again to disconnect</string>
     <string name="keyboard_label">Keyboard</string>
+    <string name="gestures_title">Gestures</string>
+    <string name="two_finger_scroll_label">Scroll with two fingers</string>
+    <string name="two_finger_scroll_helper">Drag two fingers up or down to scroll the PC page</string>
 </resources>
