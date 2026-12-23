@@ -520,12 +520,8 @@ fun SessionScreen(
                                             menuDragging = false
                                             settleMenuToEdge(velocity.x, velocity.y)
                                             interactionTick++
-                                        } else if (
-                                            change.changedToUpIgnoreConsumed() &&
-                                            !menuExpanded &&
-                                            change.uptimeMillis - downChange.uptimeMillis < 250
-                                        ) {
-                                            expandMenu()
+                                        } else if (change.changedToUpIgnoreConsumed()) {
+                                            if (menuExpanded) collapseMenu() else expandMenu()
                                         }
                                         finished = true
                                     }
@@ -575,19 +571,6 @@ fun SessionScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .padding(start = 2.dp)
-                                    .size(8.dp)
-                                    .background(
-                                        color = when (state.status) {
-                                            SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
-                                            SessionStatus.FAILED -> MaterialTheme.colorScheme.error
-                                            else -> MaterialTheme.colorScheme.tertiary
-                                        },
-                                        shape = CircleShape,
-                                    ),
-                            )
                             Box(
                                 modifier = Modifier
                                     .width(1.dp)
