@@ -7,18 +7,17 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +98,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -178,6 +178,10 @@ fun SessionScreen(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
         label = "ballPress",
     )
+    // Uma mola so para o morph do menu: posicao, tamanho e troca de
+    // conteudo terminam juntos, sem um acabar antes do outro.
+    val menuPositionSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 360f)
+    val menuSizeSpec = spring<IntSize>(dampingRatio = 0.85f, stiffness = 360f)
     val density = LocalDensity.current
     val menuMarginPx = with(density) { 12.dp.toPx() }
     val menuBallPx = with(density) { 48.dp.toPx() }
@@ -199,8 +203,8 @@ fun SessionScreen(
         settleJob?.cancel()
         settleJob = menuScope.launch {
             coroutineScope {
-                launch { menuAnimX.animateTo(targetX, tween(220)) }
-                launch { menuAnimY.animateTo(targetY, tween(220)) }
+                launch { menuAnimX.animateTo(targetX, menuPositionSpec) }
+                launch { menuAnimY.animateTo(targetY, menuPositionSpec) }
             }
         }
     }
@@ -213,10 +217,7 @@ fun SessionScreen(
         menuPosY = (centerY - menuBallPx / 2f).coerceIn(ballMinY(), ballMaxY())
         menuExpanded = false
         if (!menuDragging) {
-            menuScope.launch {
-                menuAnimX.snapTo(menuPosX)
-                menuAnimY.snapTo(menuPosY)
-            }
+            animateMenuAnimToCurrentPos()
         }
     }
 
@@ -251,14 +252,13 @@ fun SessionScreen(
         )
         menuPosX = targetX
         menuPosY = targetY
-        val settleSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 360f)
         settleJob?.cancel()
         settleJob = menuScope.launch {
             menuAnimX.snapTo(releaseX)
             menuAnimY.snapTo(releaseY)
             coroutineScope {
-                launch { menuAnimX.animateTo(targetX, settleSpec, initialVelocity = vx) }
-                launch { menuAnimY.animateTo(targetY, settleSpec, initialVelocity = vy) }
+                launch { menuAnimX.animateTo(targetX, menuPositionSpec, initialVelocity = vx) }
+                launch { menuAnimY.animateTo(targetY, menuPositionSpec, initialVelocity = vy) }
             }
         }
     }
@@ -575,10 +575,9 @@ fun SessionScreen(
                 },
         ) {
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
                 modifier = Modifier
-                    .animateContentSize(tween(200))
                     .onSizeChanged { size ->
                         menuW = size.width
                         menuH = size.height
@@ -651,8 +650,12 @@ fun SessionScreen(
                 AnimatedContent(
                     targetState = menuExpanded,
                     transitionSpec = {
-                        (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f)) togetherWith
-                            (fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.85f))
+                        (fadeIn(tween(160)) togetherWith fadeOut(tween(160))).using(
+                            SizeTransform(
+                                clip = true,
+                                sizeAnimationSpec = { _, _ -> menuSizeSpec },
+                            ),
+                        )
                     },
                     label = "menuForm",
                 ) { expanded ->
