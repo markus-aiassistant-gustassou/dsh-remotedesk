@@ -342,7 +342,7 @@ fun SessionScreen(
                     attemptsExhausted = false
                 }
                 SessionStatus.FAILED -> {
-                    if (SessionRetryPolicy.shouldAutoRetry(everConnected, autoRetries)) {
+                    if (SessionRetryPolicy.shouldAutoRetry(everConnected, autoRetries, state.error)) {
                         retrying = true
                         delay(SessionRetryPolicy.backoffMs(autoRetries))
                         autoRetries++
@@ -468,6 +468,17 @@ fun SessionScreen(
         manager?.addPrimaryClipChangedListener(listener)
         onDispose {
             manager?.removePrimaryClipChangedListener(listener)
+        }
+    }
+
+    // Os callbacks do motor capturam a RemoteSurfaceView: sem limpar na
+    // saida da composicao, a vista morta continua recebendo invalidacoes.
+    DisposableEffect(profile.id) {
+        onDispose {
+            (engine as? FreeRdpSessionEngine)?.let { freeEngine ->
+                freeEngine.onFrameUpdated = null
+                freeEngine.onCursorUpdated = null
+            }
         }
     }
 

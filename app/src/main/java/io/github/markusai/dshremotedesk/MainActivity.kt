@@ -74,6 +74,13 @@ class MainActivity : ComponentActivity() {
         applySystemBars()
     }
 
+    override fun onDestroy() {
+        if (isFinishing && ::engine.isInitialized) {
+            engine.close()
+        }
+        super.onDestroy()
+    }
+
     private fun applySystemBars() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES

@@ -6,6 +6,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.system.Os
 import android.util.Log
 import com.freerdp.freerdpcore.application.GlobalApp
@@ -47,10 +49,15 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     override val certificatePrompt: StateFlow<CertificatePrompt?> = mutableCertPrompt.asStateFlow()
 
     private val instance = AtomicLong(0L)
+    // Trava do ciclo de vida: tomada no connect() e liberada so depois do
+    // freeSession na thread de conexao. Sem ela, duas chamadas rapidas de
+    // connect() passam pela checagem de instance ainda zerada.
+    private val sessionActive = AtomicBoolean(false)
     private val terminalLatch = AtomicReference<CountDownLatch?>(null)
     private val userDisconnecting = AtomicBoolean(false)
     private val bitmapLock = Object()
     private val certLock = Object()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val certPrefs = appContext.getSharedPreferences(CERT_PREFS, Context.MODE_PRIVATE)
 
     @Volatile private var sessionState: SessionState? = null
@@ -97,7 +104,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         initialWidth: Int,
         initialHeight: Int,
     ): Boolean {
-        if (instance.get() != 0L) return false
+        if (!sessionActive.compareAndSet(false, true)) return false
         certRejected = false
         currentProfile = profile
         currentPassword = plaintextPassword
@@ -114,21 +121,29 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                 var inst = 0L
                 try {
                     val uri = buildUri(profile, plaintextPassword, initialWidth, initialHeight)
-                    val session = GlobalApp.createSession(uri, appContext)
-                    sessionState = session
-                    inst = session.instance
-                    instance.set(inst)
-                    session.setUIEventListener(this)
-                    val parsed = LibFreeRDP.setConnectionInfo(appContext, inst, uri)
-                    Log.i(
-                        LOG_TAG,
-                        "parse=$parsed authority=${uri.authority} size=${uri.getQueryParameter("size")} params=${uri.queryParameterNames}",
-                    )
-                    val connected = LibFreeRDP.connect(inst)
-                    Log.i(LOG_TAG, "connect=$connected")
-                    if (connected) {
-                        latch.await()
+                    if (!userDisconnecting.get()) {
+                        val session = GlobalApp.createSession(uri, appContext)
+                        sessionState = session
+                        inst = session.instance
+                        instance.set(inst)
+                        if (userDisconnecting.get()) {
+                            runCatching { LibFreeRDP.cancelConnection(inst) }
+                        }
+                        session.setUIEventListener(this)
+                        val parsed = LibFreeRDP.setConnectionInfo(appContext, inst, uri)
+                        Log.i(
+                            LOG_TAG,
+                            "parse=$parsed authority=${uri.authority} size=${uri.getQueryParameter("size")} params=${uri.queryParameterNames}",
+                        )
+                        val connected = LibFreeRDP.connect(inst)
+                        Log.i(LOG_TAG, "connect=$connected")
+                        if (connected) {
+                            latch.await()
+                        } else {
+                            latch.countDown()
+                        }
                     } else {
+                        Log.i(LOG_TAG, "connect aborted before start")
                         latch.countDown()
                     }
                 } catch (e: Exception) {
@@ -137,11 +152,13 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
                         classifyAndPublish(profile, inst)
                     }
                 } finally {
+                    latch.countDown()
                     terminalLatch.compareAndSet(latch, null)
                     if (inst != 0L) {
                         GlobalApp.freeSession(inst)
                         instance.set(0L)
                     }
+                    sessionActive.set(false)
                     sessionState = null
                     currentPassword = ""
                 }
@@ -149,7 +166,12 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             "dsh-remotedesk-rdp",
         )
         connectThread = thread
-        thread.start()
+        try {
+            thread.start()
+        } catch (e: Exception) {
+            sessionActive.set(false)
+            return false
+        }
         return true
     }
 
@@ -187,6 +209,9 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
 
     override fun disconnect() {
         userDisconnecting.set(true)
+        // Acorda a thread nativa presa no dialogo de certificado: sem
+        // isso ela esperaria o timeout de 120s mesmo com a sessao cancelada.
+        respondToCertificate(false)
         val inst = instance.get()
         if (inst != 0L) {
             try {
@@ -273,19 +298,21 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
 
     override fun OnConnectionFailure(instance: Long) {
         val profile = currentProfile
-        if (instance == this.instance.get() && !userDisconnecting.get()) {
-            mutableState.value = SessionUiState(
-                status = SessionStatus.FAILED,
-                error = SessionError.UNKNOWN,
-                profileId = profile?.id,
-            )
-            if (profile != null) {
-                Thread({ classifyAndPublish(profile, instance) }, "dsh-remotedesk-probe")
-                    .apply { isDaemon = true }
-                    .start()
-            }
-        }
         if (instance == this.instance.get()) {
+            if (!userDisconnecting.get()) {
+                // Sincrono, nesta thread, antes do countDown: o erro nativo
+                // e lido enquanto a sessao ainda existe. A thread de probe
+                // antiga lia o ponteiro depois do freeSession.
+                if (profile != null) {
+                    classifyAndPublish(profile, instance)
+                } else {
+                    mutableState.value = SessionUiState(
+                        status = SessionStatus.FAILED,
+                        error = SessionError.UNKNOWN,
+                        profileId = null,
+                    )
+                }
+            }
             terminalLatch.get()?.countDown()
         }
     }
@@ -390,8 +417,12 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
     override fun OnRemoteClipboardChanged(data: String) {
         if (!clipboardEnabled) return
         lastRemoteClipboard = data
-        val manager = appContext.getSystemService(ClipboardManager::class.java) ?: return
-        manager.setPrimaryClip(ClipData.newPlainText("dsh-remotedesk", data))
+        // Este callback roda na thread nativa do FreeRDP; a escrita na
+        // area de transferencia precisa acontecer na thread principal.
+        mainHandler.post {
+            val manager = appContext.getSystemService(ClipboardManager::class.java) ?: return@post
+            manager.setPrimaryClip(ClipData.newPlainText("dsh-remotedesk", data))
+        }
     }
 
     override fun OnRemoteClipboardHtmlChanged(text: String, html: String) = Unit
@@ -513,9 +544,16 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         val key = "${prompt.host}:${prompt.port}"
         val stored = certPrefs.getString(key, null)
         if (!prompt.changed && stored == prompt.fingerprint) return 1
+        // Se a impressao guardada diverge da recebida, o dialogo precisa
+        // avisar a alteracao mesmo quando a biblioteca nao marcou changed.
+        val effectivePrompt = if (!prompt.changed && stored != null && stored != prompt.fingerprint) {
+            prompt.copy(changed = true, oldFingerprint = stored)
+        } else {
+            prompt
+        }
         return synchronized(certLock) {
             certAccepted = null
-            mutableCertPrompt.value = prompt
+            mutableCertPrompt.value = effectivePrompt
             val deadline = System.currentTimeMillis() + CERT_PROMPT_TIMEOUT_MS
             while (certAccepted == null) {
                 val remaining = deadline - System.currentTimeMillis()
@@ -526,7 +564,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             certRejected = !accepted
             mutableCertPrompt.value = null
             if (accepted) {
-                certPrefs.edit().putString(key, prompt.fingerprint).apply()
+                certPrefs.edit().putString(key, effectivePrompt.fingerprint).apply()
             }
             if (accepted) 1 else 0
         }

@@ -177,6 +177,15 @@ class RemoteSurfaceView(context: Context) : View(context) {
         if (width > 0 && height > 0) onSizeMeasured?.invoke(width, height)
     }
 
+    override fun onDetachedFromWindow() {
+        removeCallbacks(longPressRunnable)
+        if (moveCallbackScheduled) {
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            moveCallbackScheduled = false
+        }
+        super.onDetachedFromWindow()
+    }
+
     fun showKeyboard() {
         requestFocus()
         val manager = context.getSystemService(InputMethodManager::class.java) ?: return
