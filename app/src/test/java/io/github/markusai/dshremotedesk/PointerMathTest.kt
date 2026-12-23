@@ -136,6 +136,86 @@ class PointerMathTest {
     }
 
     @Test
+    fun snapPortraitLeftEdgeKeepsHeight() {
+        val (x, y) = PointerMath.snapBallToLongEdge(
+            ballX = 400f, ballY = 500f, ballSize = 100f,
+            containerWidth = 1000f, containerHeight = 2000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(0f, x, 0.001f)
+        assertEquals(500f, y, 0.001f)
+    }
+
+    @Test
+    fun snapPortraitRightEdgeKeepsHeight() {
+        val (x, y) = PointerMath.snapBallToLongEdge(
+            ballX = 600f, ballY = 500f, ballSize = 100f,
+            containerWidth = 1000f, containerHeight = 2000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(900f, x, 0.001f)
+        assertEquals(500f, y, 0.001f)
+    }
+
+    @Test
+    fun snapPortraitClampsHeightBetweenInsets() {
+        val (_, top) = PointerMath.snapBallToLongEdge(
+            ballX = 400f, ballY = 10f, ballSize = 100f,
+            containerWidth = 1000f, containerHeight = 2000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        val (_, bottom) = PointerMath.snapBallToLongEdge(
+            ballX = 400f, ballY = 1950f, ballSize = 100f,
+            containerWidth = 1000f, containerHeight = 2000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(50f, top, 0.001f)
+        assertEquals(1820f, bottom, 0.001f)
+    }
+
+    @Test
+    fun snapLandscapeTopEdgeKeepsWidth() {
+        val (x, y) = PointerMath.snapBallToLongEdge(
+            ballX = 500f, ballY = 100f, ballSize = 100f,
+            containerWidth = 2000f, containerHeight = 1000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(500f, x, 0.001f)
+        assertEquals(0f, y, 0.001f)
+    }
+
+    @Test
+    fun snapLandscapeBottomEdgeKeepsWidth() {
+        val (x, y) = PointerMath.snapBallToLongEdge(
+            ballX = 500f, ballY = 800f, ballSize = 100f,
+            containerWidth = 2000f, containerHeight = 1000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(500f, x, 0.001f)
+        assertEquals(900f, y, 0.001f)
+    }
+
+    @Test
+    fun snapLandscapeClampsWidthToContainer() {
+        val (x, _) = PointerMath.snapBallToLongEdge(
+            ballX = 1950f, ballY = 100f, ballSize = 100f,
+            containerWidth = 2000f, containerHeight = 1000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(1900f, x, 0.001f)
+    }
+
+    @Test
+    fun snapExactCenterChoosesSecondEdge() {
+        val (x, _) = PointerMath.snapBallToLongEdge(
+            ballX = 450f, ballY = 500f, ballSize = 100f,
+            containerWidth = 1000f, containerHeight = 2000f,
+            topInset = 50f, bottomInset = 80f,
+        )
+        assertEquals(900f, x, 0.001f)
+    }
+
+    @Test
     fun migrationConvertsProfilesOnce() {
         val profiles = listOf(
             ConnectionProfile(id = "1", host = "a.local", username = "u", touchMode = TouchMode.POINTER),

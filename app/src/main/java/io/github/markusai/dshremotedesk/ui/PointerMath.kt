@@ -110,6 +110,44 @@ object PointerMath {
         return offset.coerceIn(viewSize - scaledSize, 0f)
     }
 
+    /**
+     * Encaixa a bolinha do menu na borda maior mais proxima do centro dela.
+     *
+     * Retrato: bordas esquerda e direita, altura livre limitada entre os
+     * insets. Paisagem: bordas superior e inferior, largura livre limitada
+     * as laterais. Centro exatamente na metade escolhe a segunda borda.
+     */
+    fun snapBallToLongEdge(
+        ballX: Float,
+        ballY: Float,
+        ballSize: Float,
+        containerWidth: Float,
+        containerHeight: Float,
+        topInset: Float,
+        bottomInset: Float,
+    ): Pair<Float, Float> {
+        if (ballSize <= 0f || containerWidth <= 0f || containerHeight <= 0f) {
+            return ballX to ballY
+        }
+        return if (containerHeight >= containerWidth) {
+            val snappedX = if (ballX + ballSize / 2f < containerWidth / 2f) {
+                0f
+            } else {
+                (containerWidth - ballSize).coerceAtLeast(0f)
+            }
+            val maxY = (containerHeight - ballSize - bottomInset).coerceAtLeast(topInset)
+            snappedX to ballY.coerceIn(topInset, maxY)
+        } else {
+            val snappedY = if (ballY + ballSize / 2f < containerHeight / 2f) {
+                0f
+            } else {
+                (containerHeight - ballSize).coerceAtLeast(0f)
+            }
+            val maxX = (containerWidth - ballSize).coerceAtLeast(0f)
+            ballX.coerceIn(0f, maxX) to snappedY
+        }
+    }
+
     fun preservedCursor(
         oldX: Float,
         oldY: Float,

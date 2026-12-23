@@ -5,10 +5,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,7 +121,7 @@ fun SessionScreen(
     var started by remember { mutableStateOf(false) }
     var lastSentSize by remember { mutableStateOf(0 to 0) }
     var remoteView by remember { mutableStateOf<RemoteSurfaceView?>(null) }
-    var chromeVisible by remember { mutableStateOf(true) }
+    var menuExpanded by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var lastInteractionMs by remember { mutableStateOf(0L) }
     var stickyModifiers by remember { mutableStateOf<Set<Int>>(emptySet()) }
@@ -126,6 +134,62 @@ fun SessionScreen(
     var containerH by remember { mutableIntStateOf(0) }
     var menuPositioned by remember { mutableStateOf(false) }
     var menuDragging by remember { mutableStateOf(false) }
+    var pillW by remember { mutableIntStateOf(0) }
+    var pillH by remember { mutableIntStateOf(0) }
+    val animatedMenuOffset by animateIntOffsetAsState(
+        targetValue = IntOffset(menuX, menuY),
+        animationSpec = tween(220),
+        label = "menuSlide",
+    )
+    val density = LocalDensity.current
+    val menuMarginPx = with(density) { 12.dp.toPx() }
+    val menuBallPx = with(density) { 48.dp.toPx() }
+    val gripPx = menuBallPx / 2f
+    val menuTopInsetPx = with(density) {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
+    }
+    val menuBottomInsetPx = with(density) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
+    }
+
+    fun collapseMenu() {
+        if (!menuExpanded) return
+        val centerX = menuX + gripPx
+        val centerY = menuY + menuH / 2f
+        val maxBallX = (containerW - menuBallPx).toInt().coerceAtLeast(0)
+        val minBallY = menuTopInsetPx.toInt()
+        val maxBallY = (containerH - menuBallPx - menuBottomInsetPx).toInt().coerceAtLeast(minBallY)
+        menuX = (centerX - gripPx).roundToInt().coerceIn(0, maxBallX)
+        menuY = (centerY - menuBallPx / 2f).roundToInt().coerceIn(minBallY, maxBallY)
+        menuExpanded = false
+    }
+
+    fun expandMenu() {
+        if (menuExpanded) return
+        val centerX = menuX + menuBallPx / 2f
+        val centerY = menuY + menuBallPx / 2f
+        val targetW = if (pillW > 0) pillW else menuW
+        val targetH = if (pillH > 0) pillH else menuH
+        val maxPillX = (containerW - targetW).coerceAtLeast(0)
+        val maxPillY = (containerH - targetH).coerceAtLeast(0)
+        menuX = (centerX - gripPx).roundToInt().coerceIn(0, maxPillX)
+        menuY = (centerY - targetH / 2f).roundToInt().coerceIn(0, maxPillY)
+        menuExpanded = true
+    }
+
+    fun snapBallToEdge() {
+        val (snappedX, snappedY) = PointerMath.snapBallToLongEdge(
+            ballX = menuX.toFloat(),
+            ballY = menuY.toFloat(),
+            ballSize = menuBallPx,
+            containerWidth = containerW.toFloat(),
+            containerHeight = containerH.toFloat(),
+            topInset = menuTopInsetPx,
+            bottomInset = menuBottomInsetPx,
+        )
+        menuX = snappedX.roundToInt()
+        menuY = snappedY.roundToInt()
+    }
 
     fun releaseStickyModifiers() {
         stickyModifiers.forEach { engine.sendKey(it, false) }
@@ -198,10 +262,10 @@ fun SessionScreen(
         }
     }
 
-    LaunchedEffect(interactionTick, state.status, chromeVisible, menuDragging) {
-        if (state.status == SessionStatus.CONNECTED && chromeVisible && !menuDragging) {
+    LaunchedEffect(interactionTick, state.status, menuExpanded, menuDragging) {
+        if (state.status == SessionStatus.CONNECTED && menuExpanded && !menuDragging) {
             delay(3000)
-            chromeVisible = false
+            collapseMenu()
         }
     }
 
@@ -261,27 +325,18 @@ fun SessionScreen(
         }
     }
 
-    val density = LocalDensity.current
-    val menuMarginPx = with(density) { 12.dp.toPx() }
-    val menuTopInsetPx = with(density) {
-        WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
-    }
-    val menuBottomInsetPx = with(density) {
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
-    }
-
     LaunchedEffect(containerW, containerH, menuW, menuH) {
         if (containerW <= 0 || containerH <= 0 || menuW <= 0 || menuH <= 0) return@LaunchedEffect
         val maxX = (containerW - menuW).coerceAtLeast(0)
-        val minY = (menuTopInsetPx + menuMarginPx).toInt()
-        val maxY = (containerH - menuH - menuBottomInsetPx - menuMarginPx).toInt().coerceAtLeast(minY)
+        val maxY = (containerH - menuH).coerceAtLeast(0)
         if (!menuPositioned) {
+            val minY = (menuTopInsetPx + menuMarginPx).toInt()
             menuX = (containerW - menuW - menuMarginPx).toInt().coerceIn(0, maxX)
-            menuY = minY
+            menuY = minY.coerceAtMost(maxY)
             menuPositioned = true
         } else {
             menuX = menuX.coerceIn(0, maxX)
-            menuY = menuY.coerceIn(minY, maxY)
+            menuY = menuY.coerceIn(0, maxY)
         }
     }
 
@@ -315,7 +370,6 @@ fun SessionScreen(
                     view.onSizeMeasured = { width, height -> viewSize = width to height }
                     view.onUserInteraction = {
                         val now = System.currentTimeMillis()
-                        chromeVisible = true
                         if (now - lastInteractionMs >= 500) {
                             lastInteractionMs = now
                             interactionTick++
@@ -339,129 +393,156 @@ fun SessionScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        val showChrome = chromeVisible &&
-            (state.status == SessionStatus.CONNECTING || state.status == SessionStatus.CONNECTED)
+        val showMenu = state.status == SessionStatus.CONNECTING ||
+            state.status == SessionStatus.CONNECTED
         AnimatedVisibility(
-            visible = showChrome,
+            visible = showMenu,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset { IntOffset(menuX, menuY) },
+                .offset { if (menuDragging) IntOffset(menuX, menuY) else animatedMenuOffset },
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
-                modifier = Modifier.onSizeChanged { size ->
-                    menuW = size.width
-                    menuH = size.height
-                },
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .pointerInput(containerW, containerH, menuW, menuH) {
-                                detectDragGestures(
-                                    onDragStart = {
-                                        menuDragging = true
-                                        chromeVisible = true
-                                    },
-                                    onDragEnd = {
-                                        val maxX = (containerW - menuW).coerceAtLeast(0)
-                                        val minY = (menuTopInsetPx + menuMarginPx).toInt()
-                                        val maxY = (containerH - menuH - menuBottomInsetPx - menuMarginPx)
-                                            .toInt().coerceAtLeast(minY)
-                                        val centerX = menuX + menuW / 2f
-                                        val centerY = menuY + menuH / 2f
-                                        menuX = if (centerX < containerW / 2f) {
-                                            menuMarginPx.toInt().coerceAtMost(maxX)
-                                        } else {
-                                            (containerW - menuW - menuMarginPx).toInt().coerceAtLeast(0)
-                                        }
-                                        menuY = if (centerY < containerH / 2f) minY else maxY
-                                        menuDragging = false
-                                        chromeVisible = true
-                                        interactionTick++
-                                    },
-                                    onDragCancel = {
-                                        menuDragging = false
-                                        interactionTick++
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val maxX = (containerW - menuW).coerceAtLeast(0)
-                                        val minY = (menuTopInsetPx + menuMarginPx).toInt()
-                                        val maxY = (containerH - menuH - menuBottomInsetPx - menuMarginPx)
-                                            .toInt().coerceAtLeast(minY)
-                                        menuX = (menuX + dragAmount.x.roundToInt()).coerceIn(0, maxX)
-                                        menuY = (menuY + dragAmount.y.roundToInt()).coerceIn(minY, maxY)
-                                        chromeVisible = true
-                                    },
-                                )
+                modifier = Modifier
+                    .animateContentSize(tween(200))
+                    .onSizeChanged { size ->
+                        menuW = size.width
+                        menuH = size.height
+                        if (menuExpanded) {
+                            pillW = size.width
+                            pillH = size.height
+                        }
+                    }
+                    .pointerInput(containerW, containerH, menuExpanded) {
+                        detectTapGestures(
+                            onTap = {
+                                if (!menuExpanded) expandMenu()
                             },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Menu,
-                            contentDescription = stringResource(R.string.drag_menu_handle),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(
-                                color = when (state.status) {
-                                    SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
-                                    SessionStatus.FAILED -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.tertiary
+                    .pointerInput(containerW, containerH) {
+                        var gripDrag = false
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                gripDrag = offset.x <= menuBallPx
+                                if (gripDrag) {
+                                    if (menuExpanded) collapseMenu()
+                                    menuDragging = true
+                                }
+                            },
+                            onDragEnd = {
+                                if (gripDrag) {
+                                    snapBallToEdge()
+                                    menuDragging = false
+                                    interactionTick++
+                                }
+                                gripDrag = false
+                            },
+                            onDragCancel = {
+                                if (gripDrag) {
+                                    menuDragging = false
+                                    interactionTick++
+                                }
+                                gripDrag = false
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (gripDrag) {
+                                    change.consume()
+                                    val maxBallX = (containerW - menuBallPx).toInt().coerceAtLeast(0)
+                                    val minBallY = menuTopInsetPx.toInt()
+                                    val maxBallY = (containerH - menuBallPx - menuBottomInsetPx)
+                                        .toInt().coerceAtLeast(minBallY)
+                                    menuX = (menuX + dragAmount.x.roundToInt()).coerceIn(0, maxBallX)
+                                    menuY = (menuY + dragAmount.y.roundToInt()).coerceIn(minBallY, maxBallY)
+                                }
+                            },
+                        )
+                    },
+            ) {
+                AnimatedContent(
+                    targetState = menuExpanded,
+                    transitionSpec = {
+                        (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f)) togetherWith
+                            (fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.85f))
+                    },
+                    label = "menuForm",
+                ) { expanded ->
+                    if (expanded) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier.size(48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Menu,
+                                    contentDescription = stringResource(R.string.drag_menu_handle),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 2.dp)
+                                    .size(8.dp)
+                                    .background(
+                                        color = when (state.status) {
+                                            SessionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
+                                            SessionStatus.FAILED -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.tertiary
+                                        },
+                                        shape = CircleShape,
+                                    ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                                    ),
+                            )
+                            SessionIconButton(
+                                icon = KeyboardIcon,
+                                contentDescription = stringResource(R.string.show_keyboard),
+                                onClick = {
+                                    remoteView?.showKeyboard()
+                                    interactionTick++
                                 },
-                                shape = CircleShape,
-                            ),
-                    )
-                    Text(
-                        text = statusLabel(state.status),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(start = 6.dp, end = 8.dp),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(20.dp)
-                            .background(
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                            ),
-                    )
-                    SessionIconButton(
-                        icon = KeyboardIcon,
-                        contentDescription = stringResource(R.string.show_keyboard),
-                        onClick = {
-                            remoteView?.showKeyboard()
-                            chromeVisible = true
-                            interactionTick++
-                        },
-                    )
-                    SessionIconButton(
-                        icon = Icons.Filled.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.keybar_label),
-                        onClick = {
-                            keyBarVisible = !keyBarVisible
-                            chromeVisible = true
-                            interactionTick++
-                        },
-                    )
-                    SessionIconButton(
-                        icon = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.disconnect),
-                        onClick = {
-                            releaseStickyModifiers()
-                            engine.disconnect()
-                            onDisconnect()
-                        },
-                    )
+                            )
+                            SessionIconButton(
+                                icon = Icons.Filled.KeyboardArrowUp,
+                                contentDescription = stringResource(R.string.keybar_label),
+                                onClick = {
+                                    keyBarVisible = !keyBarVisible
+                                    interactionTick++
+                                },
+                            )
+                            SessionIconButton(
+                                icon = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.disconnect),
+                                onClick = {
+                                    releaseStickyModifiers()
+                                    engine.disconnect()
+                                    onDisconnect()
+                                },
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.size(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Menu,
+                                contentDescription = stringResource(R.string.drag_menu_handle),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -564,7 +645,7 @@ fun SessionScreen(
                                 releaseStickyModifiers()
                                 started = false
                                 lastSentSize = 0 to 0
-                                chromeVisible = true
+                                menuExpanded = true
                                 startConnection(viewSize.first, viewSize.second)
                             },
                             modifier = Modifier
