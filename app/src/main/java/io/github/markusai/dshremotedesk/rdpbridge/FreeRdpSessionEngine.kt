@@ -157,6 +157,7 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
         logNativeLastError(inst)
         val reachable = tcpReachable(profile.host, profile.port)
         if (userDisconnecting.get()) return
+        if (instance.get() != 0L && inst != instance.get()) return
         mutableState.value = SessionUiState(
             status = SessionStatus.FAILED,
             error = SessionErrorClassifier.classifyFailure(certRejected, reachable),

@@ -70,6 +70,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -102,9 +103,12 @@ import io.github.markusai.dshremotedesk.rdpbridge.CertificatePrompt
 import io.github.markusai.dshremotedesk.rdpbridge.FreeRdpSessionEngine
 import io.github.markusai.dshremotedesk.rdpbridge.RemoteSessionEngine
 import io.github.markusai.dshremotedesk.rdpbridge.SessionError
+import io.github.markusai.dshremotedesk.rdpbridge.SessionRetryPolicy
 import io.github.markusai.dshremotedesk.rdpbridge.SessionStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -129,6 +133,11 @@ fun SessionScreen(
 
     var viewSize by remember { mutableStateOf(0 to 0) }
     var started by remember { mutableStateOf(false) }
+    var everConnected by remember { mutableStateOf(false) }
+    var autoRetries by remember { mutableIntStateOf(0) }
+    var retrying by remember { mutableStateOf(false) }
+    var attemptsExhausted by remember { mutableStateOf(false) }
+    var reconnectTick by remember { mutableIntStateOf(0) }
     var lastSentSize by remember { mutableStateOf(0 to 0) }
     var remoteView by remember { mutableStateOf<RemoteSurfaceView?>(null) }
     var menuExpanded by remember { mutableStateOf(true) }
@@ -279,23 +288,56 @@ fun SessionScreen(
         interactionTick++
     }
 
-    fun startConnection(width: Int, height: Int) {
-        if (started) return
-        val began = engine.connect(profile, plaintextPassword, width, height)
-        started = began
-        if (began) {
-            lastSentSize = SessionSizePolicy.sizeFor(profile.resolutionMode, width, height)
+    suspend fun beginAttempt(): Boolean {
+        repeat(8) {
+            if (started) return true
+            val (width, height) = viewSize
+            val began = engine.connect(profile, plaintextPassword, width, height)
+            if (began) {
+                started = true
+                lastSentSize = SessionSizePolicy.sizeFor(profile.resolutionMode, width, height)
+                return true
+            }
+            delay(250)
         }
+        return false
     }
 
-    LaunchedEffect(viewSize) {
-        val (width, height) = viewSize
-        if (width > 0 && height > 0) startConnection(width, height)
-    }
-
-    LaunchedEffect(Unit) {
-        delay(500)
-        if (!started) startConnection(0, 0)
+    LaunchedEffect(reconnectTick) {
+        everConnected = false
+        autoRetries = 0
+        retrying = false
+        attemptsExhausted = false
+        withTimeoutOrNull(600) {
+            snapshotFlow { viewSize }.first { (width, height) -> width > 0 && height > 0 }
+        }
+        if (!started) {
+            val began = beginAttempt()
+            if (!began) attemptsExhausted = true
+        }
+        snapshotFlow { state.status }.collect { status ->
+            when (status) {
+                SessionStatus.CONNECTED -> {
+                    everConnected = true
+                    retrying = false
+                    attemptsExhausted = false
+                }
+                SessionStatus.FAILED -> {
+                    if (SessionRetryPolicy.shouldAutoRetry(everConnected, autoRetries)) {
+                        retrying = true
+                        delay(SessionRetryPolicy.backoffMs(autoRetries))
+                        autoRetries++
+                        started = false
+                        val began = beginAttempt()
+                        retrying = false
+                        if (!began) attemptsExhausted = true
+                    } else {
+                        attemptsExhausted = true
+                    }
+                }
+                else -> Unit
+            }
+        }
     }
 
     LaunchedEffect(viewSize, state.status) {
@@ -678,7 +720,9 @@ fun SessionScreen(
             }
         }
 
-        if (state.status == SessionStatus.FAILED || state.error == SessionError.ENGINE_NOT_READY) {
+        val showFailureCard = attemptsExhausted && !retrying &&
+            (state.status == SessionStatus.FAILED || state.error == SessionError.ENGINE_NOT_READY)
+        if (showFailureCard) {
             Card(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -721,7 +765,7 @@ fun SessionScreen(
                                 started = false
                                 lastSentSize = 0 to 0
                                 menuExpanded = true
-                                startConnection(viewSize.first, viewSize.second)
+                                reconnectTick++
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
