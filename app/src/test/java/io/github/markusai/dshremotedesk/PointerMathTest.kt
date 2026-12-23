@@ -216,6 +216,34 @@ class PointerMathTest {
     }
 
     @Test
+    fun clampVelocityKeepsSmallVelocityIntact() {
+        val (vx, vy) = PointerMath.clampVelocity(100f, -50f)
+        assertEquals(100f, vx, 0.001f)
+        assertEquals(-50f, vy, 0.001f)
+    }
+
+    @Test
+    fun clampVelocityScalesLargeVelocityPreservingDirection() {
+        val (vx, vy) = PointerMath.clampVelocity(3000f, 4000f)
+        assertEquals(2400f, vx, 0.001f)
+        assertEquals(3200f, vy, 0.001f)
+    }
+
+    @Test
+    fun clampVelocityKeepsZero() {
+        val (vx, vy) = PointerMath.clampVelocity(0f, 0f)
+        assertEquals(0f, vx, 0.001f)
+        assertEquals(0f, vy, 0.001f)
+    }
+
+    @Test
+    fun clampVelocityHonoursCustomMax() {
+        val (vx, vy) = PointerMath.clampVelocity(1000f, 0f, maxPxPerSec = 500f)
+        assertEquals(500f, vx, 0.001f)
+        assertEquals(0f, vy, 0.001f)
+    }
+
+    @Test
     fun migrationConvertsProfilesOnce() {
         val profiles = listOf(
             ConnectionProfile(id = "1", host = "a.local", username = "u", touchMode = TouchMode.POINTER),

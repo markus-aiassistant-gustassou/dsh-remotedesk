@@ -148,6 +148,19 @@ object PointerMath {
         }
     }
 
+    /** Limita a magnitude da velocidade preservando a direcao. */
+    fun clampVelocity(
+        vx: Float,
+        vy: Float,
+        maxPxPerSec: Float = 4000f,
+    ): Pair<Float, Float> {
+        if (maxPxPerSec <= 0f) return 0f to 0f
+        val magnitude = kotlin.math.hypot(vx, vy)
+        if (magnitude <= maxPxPerSec || magnitude == 0f) return vx to vy
+        val scale = maxPxPerSec / magnitude
+        return (vx * scale) to (vy * scale)
+    }
+
     fun preservedCursor(
         oldX: Float,
         oldY: Float,

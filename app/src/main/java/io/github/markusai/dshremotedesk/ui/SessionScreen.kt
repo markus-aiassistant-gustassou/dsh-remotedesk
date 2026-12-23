@@ -7,7 +7,9 @@ import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,8 +17,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,25 +63,33 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -97,9 +104,12 @@ import io.github.markusai.dshremotedesk.rdpbridge.RemoteSessionEngine
 import io.github.markusai.dshremotedesk.rdpbridge.SessionError
 import io.github.markusai.dshremotedesk.rdpbridge.SessionStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,20 +136,25 @@ fun SessionScreen(
     var lastInteractionMs by remember { mutableStateOf(0L) }
     var stickyModifiers by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var keyBarVisible by rememberSaveable { mutableStateOf(false) }
-    var menuX by remember { mutableIntStateOf(0) }
-    var menuY by remember { mutableIntStateOf(0) }
+    var menuPosX by remember { mutableFloatStateOf(0f) }
+    var menuPosY by remember { mutableFloatStateOf(0f) }
     var menuW by remember { mutableIntStateOf(0) }
     var menuH by remember { mutableIntStateOf(0) }
     var containerW by remember { mutableIntStateOf(0) }
     var containerH by remember { mutableIntStateOf(0) }
     var menuPositioned by remember { mutableStateOf(false) }
     var menuDragging by remember { mutableStateOf(false) }
+    var menuPressed by remember { mutableStateOf(false) }
     var pillW by remember { mutableIntStateOf(0) }
     var pillH by remember { mutableIntStateOf(0) }
-    val animatedMenuOffset by animateIntOffsetAsState(
-        targetValue = IntOffset(menuX, menuY),
-        animationSpec = tween(220),
-        label = "menuSlide",
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val menuAnimX = remember { Animatable(0f) }
+    val menuAnimY = remember { Animatable(0f) }
+    val menuScope = rememberCoroutineScope()
+    val pressScale by animateFloatAsState(
+        targetValue = if (menuPressed) 0.9f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+        label = "ballPress",
     )
     val density = LocalDensity.current
     val menuMarginPx = with(density) { 12.dp.toPx() }
@@ -152,43 +167,78 @@ fun SessionScreen(
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
     }
 
+    fun ballMaxX(): Float = (containerW - menuBallPx).coerceAtLeast(0f)
+    fun ballMinY(): Float = menuTopInsetPx
+    fun ballMaxY(): Float = (containerH - menuBallPx - menuBottomInsetPx).coerceAtLeast(ballMinY())
+
+    fun animateMenuAnimToCurrentPos() {
+        val targetX = menuPosX
+        val targetY = menuPosY
+        settleJob?.cancel()
+        settleJob = menuScope.launch {
+            coroutineScope {
+                launch { menuAnimX.animateTo(targetX, tween(220)) }
+                launch { menuAnimY.animateTo(targetY, tween(220)) }
+            }
+        }
+    }
+
     fun collapseMenu() {
         if (!menuExpanded) return
-        val centerX = menuX + gripPx
-        val centerY = menuY + menuH / 2f
-        val maxBallX = (containerW - menuBallPx).toInt().coerceAtLeast(0)
-        val minBallY = menuTopInsetPx.toInt()
-        val maxBallY = (containerH - menuBallPx - menuBottomInsetPx).toInt().coerceAtLeast(minBallY)
-        menuX = (centerX - gripPx).roundToInt().coerceIn(0, maxBallX)
-        menuY = (centerY - menuBallPx / 2f).roundToInt().coerceIn(minBallY, maxBallY)
+        val centerX = menuPosX + gripPx
+        val centerY = menuPosY + menuH / 2f
+        menuPosX = (centerX - gripPx).coerceIn(0f, ballMaxX())
+        menuPosY = (centerY - menuBallPx / 2f).coerceIn(ballMinY(), ballMaxY())
         menuExpanded = false
+        if (!menuDragging) {
+            menuScope.launch {
+                menuAnimX.snapTo(menuPosX)
+                menuAnimY.snapTo(menuPosY)
+            }
+        }
     }
 
     fun expandMenu() {
         if (menuExpanded) return
-        val centerX = menuX + menuBallPx / 2f
-        val centerY = menuY + menuBallPx / 2f
-        val targetW = if (pillW > 0) pillW else menuW
-        val targetH = if (pillH > 0) pillH else menuH
-        val maxPillX = (containerW - targetW).coerceAtLeast(0)
-        val maxPillY = (containerH - targetH).coerceAtLeast(0)
-        menuX = (centerX - gripPx).roundToInt().coerceIn(0, maxPillX)
-        menuY = (centerY - targetH / 2f).roundToInt().coerceIn(0, maxPillY)
+        val centerX = menuPosX + menuBallPx / 2f
+        val centerY = menuPosY + menuBallPx / 2f
+        val targetW = (if (pillW > 0) pillW else menuW).toFloat()
+        val targetH = (if (pillH > 0) pillH else menuH).toFloat()
+        val maxPillX = (containerW - targetW).coerceAtLeast(0f)
+        val maxPillY = (containerH - targetH).coerceAtLeast(0f)
+        menuPosX = (centerX - gripPx).coerceIn(0f, maxPillX)
+        menuPosY = (centerY - targetH / 2f).coerceIn(0f, maxPillY)
         menuExpanded = true
+        if (!menuDragging) animateMenuAnimToCurrentPos()
     }
 
-    fun snapBallToEdge() {
-        val (snappedX, snappedY) = PointerMath.snapBallToLongEdge(
-            ballX = menuX.toFloat(),
-            ballY = menuY.toFloat(),
+    fun settleMenuToEdge(velocityX: Float, velocityY: Float) {
+        val (vx, vy) = PointerMath.clampVelocity(velocityX, velocityY)
+        val releaseX = menuPosX
+        val releaseY = menuPosY
+        val projectedX = releaseX + vx * 0.15f
+        val projectedY = releaseY + vy * 0.15f
+        val (targetX, targetY) = PointerMath.snapBallToLongEdge(
+            ballX = projectedX,
+            ballY = projectedY,
             ballSize = menuBallPx,
             containerWidth = containerW.toFloat(),
             containerHeight = containerH.toFloat(),
             topInset = menuTopInsetPx,
             bottomInset = menuBottomInsetPx,
         )
-        menuX = snappedX.roundToInt()
-        menuY = snappedY.roundToInt()
+        menuPosX = targetX
+        menuPosY = targetY
+        val settleSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 360f)
+        settleJob?.cancel()
+        settleJob = menuScope.launch {
+            menuAnimX.snapTo(releaseX)
+            menuAnimY.snapTo(releaseY)
+            coroutineScope {
+                launch { menuAnimX.animateTo(targetX, settleSpec, initialVelocity = vx) }
+                launch { menuAnimY.animateTo(targetY, settleSpec, initialVelocity = vy) }
+            }
+        }
     }
 
     fun releaseStickyModifiers() {
@@ -325,18 +375,36 @@ fun SessionScreen(
         }
     }
 
-    LaunchedEffect(containerW, containerH, menuW, menuH) {
-        if (containerW <= 0 || containerH <= 0 || menuW <= 0 || menuH <= 0) return@LaunchedEffect
-        val maxX = (containerW - menuW).coerceAtLeast(0)
-        val maxY = (containerH - menuH).coerceAtLeast(0)
-        if (!menuPositioned) {
+    LaunchedEffect(containerW, containerH, menuW, menuH, menuExpanded) {
+        if (!menuPositioned && containerW > 0 && containerH > 0 && menuW > 0 && menuH > 0 && menuExpanded) {
+            val maxX = (containerW - menuW).coerceAtLeast(0)
+            val maxY = (containerH - menuH).coerceAtLeast(0)
             val minY = (menuTopInsetPx + menuMarginPx).toInt()
-            menuX = (containerW - menuW - menuMarginPx).toInt().coerceIn(0, maxX)
-            menuY = minY.coerceAtMost(maxY)
+            menuPosX = (containerW - menuW - menuMarginPx).toInt().coerceIn(0, maxX).toFloat()
+            menuPosY = minY.coerceAtMost(maxY).toFloat()
+            menuAnimX.snapTo(menuPosX)
+            menuAnimY.snapTo(menuPosY)
             menuPositioned = true
-        } else {
-            menuX = menuX.coerceIn(0, maxX)
-            menuY = menuY.coerceIn(0, maxY)
+        }
+    }
+
+    LaunchedEffect(containerW, containerH) {
+        if (containerW <= 0 || containerH <= 0 || menuDragging) return@LaunchedEffect
+        if (menuPositioned) {
+            val formW = if (menuExpanded) menuW.toFloat() else menuBallPx
+            val formH = if (menuExpanded) menuH.toFloat() else menuBallPx
+            menuPosX = menuPosX.coerceIn(0f, (containerW - formW).coerceAtLeast(0f))
+            menuPosY = menuPosY.coerceIn(0f, (containerH - formH).coerceAtLeast(0f))
+            menuAnimX.snapTo(menuPosX)
+            menuAnimY.snapTo(menuPosY)
+        }
+    }
+
+    LaunchedEffect(menuW, menuH, menuExpanded, menuDragging) {
+        if (menuExpanded && !menuDragging && menuW > 0 && menuH > 0) {
+            delay(250)
+            pillW = menuW
+            pillH = menuH
         }
     }
 
@@ -401,7 +469,12 @@ fun SessionScreen(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset { if (menuDragging) IntOffset(menuX, menuY) else animatedMenuOffset },
+                .graphicsLayer {
+                    translationX = if (menuDragging) menuPosX else menuAnimX.value
+                    translationY = if (menuDragging) menuPosY else menuAnimY.value
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
         ) {
             Surface(
                 shape = CircleShape,
@@ -411,55 +484,74 @@ fun SessionScreen(
                     .onSizeChanged { size ->
                         menuW = size.width
                         menuH = size.height
-                        if (menuExpanded) {
-                            pillW = size.width
-                            pillH = size.height
-                        }
-                    }
-                    .pointerInput(containerW, containerH, menuExpanded) {
-                        detectTapGestures(
-                            onTap = {
-                                if (!menuExpanded) expandMenu()
-                            },
-                        )
                     }
                     .pointerInput(containerW, containerH) {
-                        var gripDrag = false
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                gripDrag = offset.x <= menuBallPx
-                                if (gripDrag) {
-                                    if (menuExpanded) collapseMenu()
-                                    menuDragging = true
+                      awaitPointerEventScope {
+                        val slopPx = 6.dp.toPx()
+                        while (true) {
+                            val downEvent = awaitPointerEvent(PointerEventPass.Initial)
+                            val downChange = downEvent.changes
+                                .firstOrNull { it.changedToDownIgnoreConsumed() } ?: continue
+                            if (downChange.position.x > menuBallPx) continue
+                            settleJob?.cancel()
+                            menuPosX = menuAnimX.value
+                            menuPosY = menuAnimY.value
+                            menuPressed = true
+                            val tracker = VelocityTracker()
+                            tracker.addPosition(downChange.uptimeMillis, downChange.position)
+                            var lastPos = downChange.position
+                            var movedX = 0f
+                            var movedY = 0f
+                            var dragging = false
+                            var finished = false
+                            while (!finished) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes
+                                    .firstOrNull { it.id == downChange.id } ?: continue
+                                when {
+                                    !change.pressed -> {
+                                        menuPressed = false
+                                        if (dragging) {
+                                            val velocity = if (change.changedToUpIgnoreConsumed()) {
+                                                tracker.calculateVelocity()
+                                            } else {
+                                                Velocity(0f, 0f)
+                                            }
+                                            menuDragging = false
+                                            settleMenuToEdge(velocity.x, velocity.y)
+                                            interactionTick++
+                                        } else if (
+                                            change.changedToUpIgnoreConsumed() &&
+                                            !menuExpanded &&
+                                            change.uptimeMillis - downChange.uptimeMillis < 250
+                                        ) {
+                                            expandMenu()
+                                        }
+                                        finished = true
+                                    }
+                                    change.pressed -> {
+                                        tracker.addPosition(change.uptimeMillis, change.position)
+                                        val delta = change.position - lastPos
+                                        lastPos = change.position
+                                        movedX += delta.x
+                                        movedY += delta.y
+                                        if (!dragging && hypot(movedX, movedY) > slopPx) {
+                                            dragging = true
+                                            menuDragging = true
+                                            if (menuExpanded) collapseMenu()
+                                        }
+                                        if (dragging) {
+                                            change.consume()
+                                            menuPosX = (menuPosX + delta.x).coerceIn(0f, ballMaxX())
+                                            menuPosY = (menuPosY + delta.y)
+                                                .coerceIn(ballMinY(), ballMaxY())
+                                        }
+                                    }
                                 }
-                            },
-                            onDragEnd = {
-                                if (gripDrag) {
-                                    snapBallToEdge()
-                                    menuDragging = false
-                                    interactionTick++
-                                }
-                                gripDrag = false
-                            },
-                            onDragCancel = {
-                                if (gripDrag) {
-                                    menuDragging = false
-                                    interactionTick++
-                                }
-                                gripDrag = false
-                            },
-                            onDrag = { change, dragAmount ->
-                                if (gripDrag) {
-                                    change.consume()
-                                    val maxBallX = (containerW - menuBallPx).toInt().coerceAtLeast(0)
-                                    val minBallY = menuTopInsetPx.toInt()
-                                    val maxBallY = (containerH - menuBallPx - menuBottomInsetPx)
-                                        .toInt().coerceAtLeast(minBallY)
-                                    menuX = (menuX + dragAmount.x.roundToInt()).coerceIn(0, maxBallX)
-                                    menuY = (menuY + dragAmount.y.roundToInt()).coerceIn(minBallY, maxBallY)
-                                }
-                            },
-                        )
+                            }
+                            menuPressed = false
+                        }
+                      }
                     },
             ) {
                 AnimatedContent(
