@@ -1,5 +1,8 @@
 package io.github.markusai.dshremotedesk.ui
 
+import kotlin.math.abs
+import kotlin.math.hypot
+
 /**
  * Matematica pura do ponteiro, sem dependencia da tela.
  *
@@ -28,6 +31,48 @@ object PointerMath {
     fun touchpadDelta(viewDeltaPx: Float, scale: Float, sensitivity: Float = TOUCHPAD_SENSITIVITY): Float {
         if (scale <= 0f) return 0f
         return viewDeltaPx * sensitivity / scale
+    }
+
+    /** Modo travado de um gesto de dois dedos ate os dedos levantarem. */
+    enum class TwoFingerDecision {
+        UNDECIDED,
+        SCROLL,
+        PINCH,
+    }
+
+    const val TWO_FINGER_PINCH_MIN_CHANGE_PX = 40f
+    const val TWO_FINGER_PINCH_RATIO = 0.20f
+    const val TWO_FINGER_SCROLL_DECISION_PX = 24f
+
+    /**
+     * Classifica um gesto de dois dedos uma unica vez.
+     *
+     * Decidido nao volta atras dentro do mesmo gesto: numa rolagem real a
+     * distancia entre os dedos deriva, e reavaliar a cada evento trocaria
+     * rolagem por pinca no meio do arrasto. A pinca e avaliada antes da
+     * rolagem porque numa pinca assimetrica (um dedo parado, outro se
+     * movendo) o ponto medio tambem anda, e os dois limites podem cruzar
+     * no mesmo evento.
+     */
+    fun twoFingerDecision(
+        current: TwoFingerDecision,
+        startDistance: Float,
+        distance: Float,
+        midDx: Float,
+        midDy: Float,
+    ): TwoFingerDecision {
+        if (current != TwoFingerDecision.UNDECIDED) return current
+        if (startDistance <= 0f) return current
+        val change = abs(distance - startDistance)
+        val pinchThreshold = maxOf(
+            TWO_FINGER_PINCH_MIN_CHANGE_PX,
+            startDistance * TWO_FINGER_PINCH_RATIO,
+        )
+        if (change >= pinchThreshold) return TwoFingerDecision.PINCH
+        if (hypot(midDx, midDy) >= TWO_FINGER_SCROLL_DECISION_PX) {
+            return TwoFingerDecision.SCROLL
+        }
+        return TwoFingerDecision.UNDECIDED
     }
 
     /**

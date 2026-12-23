@@ -277,6 +277,99 @@ class PointerMathTest {
     }
 
     @Test
+    fun twoFingerStableDistanceMovingLocksScroll() {
+        assertEquals(
+            PointerMath.TwoFingerDecision.SCROLL,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 100f, distance = 102f, midDx = 0f, midDy = 30f,
+            ),
+        )
+    }
+
+    @Test
+    fun twoFingerDistanceChangeLocksPinch() {
+        assertEquals(
+            PointerMath.TwoFingerDecision.PINCH,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 200f, distance = 270f, midDx = 3f, midDy = 0f,
+            ),
+        )
+    }
+
+    @Test
+    fun twoFingerPinchWinsWhenBothThresholdsCrossTogether() {
+        // Pinca assimetrica: o ponto medio anda junto com a abertura.
+        assertEquals(
+            PointerMath.TwoFingerDecision.PINCH,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 100f, distance = 145f, midDx = 0f, midDy = 100f,
+            ),
+        )
+    }
+
+    @Test
+    fun twoFingerLockedScrollIgnoresLaterDistanceDrift() {
+        assertEquals(
+            PointerMath.TwoFingerDecision.SCROLL,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.SCROLL,
+                startDistance = 100f, distance = 250f, midDx = 0f, midDy = 500f,
+            ),
+        )
+    }
+
+    @Test
+    fun twoFingerLockedPinchIgnoresLaterMidpointMove() {
+        assertEquals(
+            PointerMath.TwoFingerDecision.PINCH,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.PINCH,
+                startDistance = 100f, distance = 101f, midDx = 400f, midDy = 400f,
+            ),
+        )
+    }
+
+    @Test
+    fun twoFingerSmallMovementStaysUndecided() {
+        assertEquals(
+            PointerMath.TwoFingerDecision.UNDECIDED,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 100f, distance = 105f, midDx = 10f, midDy = 5f,
+            ),
+        )
+        assertEquals(
+            PointerMath.TwoFingerDecision.UNDECIDED,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 0f, distance = 0f, midDx = 0f, midDy = 0f,
+            ),
+        )
+    }
+
+    @Test
+    fun twoFingerPinchThresholdUsesRelativeChangeForLargeDistance() {
+        // 300px iniciais: 20% sao 60px, acima do minimo de 40px.
+        assertEquals(
+            PointerMath.TwoFingerDecision.PINCH,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 300f, distance = 360f, midDx = 0f, midDy = 0f,
+            ),
+        )
+        assertEquals(
+            PointerMath.TwoFingerDecision.UNDECIDED,
+            PointerMath.twoFingerDecision(
+                current = PointerMath.TwoFingerDecision.UNDECIDED,
+                startDistance = 300f, distance = 350f, midDx = 0f, midDy = 0f,
+            ),
+        )
+    }
+
+    @Test
     fun migrationRespectsUserChoiceAfterDone() {
         val profiles = listOf(
             ConnectionProfile(id = "1", host = "a.local", username = "u", touchMode = TouchMode.POINTER),
