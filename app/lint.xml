@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- A permissao POST_NOTIFICATIONS e removida do Manifest porque o app
+         nao posta notificacoes. O helper de impressao do freeRDPCore ainda
+         existe no bytecode (a tela de impressao dele ja foi removida do
+         Manifest), e o lint acusa esse codigo morto. -->
+    <issue id="NotificationPermission" severity="ignore" />
+</lint>

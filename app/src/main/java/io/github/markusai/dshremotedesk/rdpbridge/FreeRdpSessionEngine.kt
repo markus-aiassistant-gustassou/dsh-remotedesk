@@ -3,12 +3,15 @@ package io.github.markusai.dshremotedesk.rdpbridge
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.system.Os
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.freerdp.freerdpcore.application.GlobalApp
 import com.freerdp.freerdpcore.application.SessionState
 import com.freerdp.freerdpcore.services.LibFreeRDP
@@ -534,7 +537,19 @@ class FreeRdpSessionEngine(context: Context) : RemoteSessionEngine,
             .appendQueryParameter("clipboard", if (profile.clipboardEnabled) "+" else "-")
             .apply {
                 if (profile.soundEnabled) appendQueryParameter("sound", "")
-                if (profile.microphoneEnabled) appendQueryParameter("microphone", "")
+                if (profile.microphoneEnabled) {
+                    // A permissao pode ter sido revogada depois do perfil
+                    // salvo: so redireciona o microfone se ainda concedida.
+                    val granted = ContextCompat.checkSelfPermission(
+                        appContext,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        appendQueryParameter("microphone", "")
+                    } else {
+                        Log.w(LOG_TAG, "microphone redirect skipped: permission not granted")
+                    }
+                }
             }
             .appendQueryParameter("network", "auto")
             .appendQueryParameter(

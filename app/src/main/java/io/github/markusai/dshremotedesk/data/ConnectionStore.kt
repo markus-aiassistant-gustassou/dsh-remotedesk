@@ -53,7 +53,7 @@ class SharedPreferencesConnectionStore(
         val converted = migrateTouchModesOnce(stored, alreadyMigrated = false)
         // Persiste convertido e marca a migracao para nunca mais mexer na escolha.
         writeAll(converted)
-        preferences.edit().putBoolean(KEY_TOUCH_MODE_MIGRATED_V2, true).commit()
+        preferences.edit().putBoolean(KEY_TOUCH_MODE_MIGRATED_V2, true).apply()
         return converted
     }
 
@@ -88,7 +88,8 @@ class SharedPreferencesConnectionStore(
     private fun writeAll(profiles: List<ConnectionProfile>): Boolean {
         val array = JSONArray()
         profiles.forEach { array.put(it.toJson()) }
-        return preferences.edit().putString(KEY_PROFILES, array.toString()).commit()
+        preferences.edit().putString(KEY_PROFILES, array.toString()).apply()
+        return true
     }
 
     private fun ConnectionProfile.toJson(): JSONObject = JSONObject().apply {

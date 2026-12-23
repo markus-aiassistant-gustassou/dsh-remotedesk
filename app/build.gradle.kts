@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.markusai.dshremotedesk"
         minSdk = 33
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.3.12"
+        versionCode = 17
+        versionName = "0.3.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,7 +22,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -1,6 +1,5 @@
 package io.github.markusai.dshremotedesk.security
 
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -16,10 +15,11 @@ class AesGcmCipher(
 ) {
     fun encrypt(plaintext: ByteArray): ByteArray {
         // Sem IV do chamador: chaves da Keystore Android exigem IV aleatório
-        // gerado pela própria operação de cifragem.
+        // gerado pela própria operação de cifragem. IV diferente do que a
+        // operacao usou corromperia o payload, entao a ausencia e erro.
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider())
-        val iv = cipher.iv ?: ByteArray(IV_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
+        val iv = requireNotNull(cipher.iv) { "A operacao de cifragem nao gerou IV" }
         return iv + cipher.doFinal(plaintext)
     }
 

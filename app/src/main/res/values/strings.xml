@@ -83,4 +83,7 @@
     <string name="video_title">Video</string>
     <string name="setting_avc420">Use AVC420 (save battery)</string>
     <string name="setting_avc420_helper">The default AVC444 keeps text sharper but uses more battery. Applies from the next connection.</string>
+    <string name="back_label">Back</string>
+    <string name="password_unreadable_title">Saved password could not be opened</string>
+    <string name="password_unreadable_body">The password saved for this connection could not be opened with this device key. Edit the connection and type the password again to keep using it.</string>
 </resources>

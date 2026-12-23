@@ -83,4 +83,7 @@
     <string name="video_title">Vídeo</string>
     <string name="setting_avc420">Usar AVC420 (ahorrar batería)</string>
     <string name="setting_avc420_helper">El valor predeterminado AVC444 mantiene el texto más nítido, pero gasta más batería. Se aplica desde la próxima conexión.</string>
+    <string name="back_label">Volver</string>
+    <string name="password_unreadable_title">No se pudo abrir la contraseña guardada</string>
+    <string name="password_unreadable_body">La contraseña guardada de esta conexión no se pudo abrir con la clave de este dispositivo. Edita la conexión y escribe la contraseña otra vez para seguir usándola.</string>
 </resources>

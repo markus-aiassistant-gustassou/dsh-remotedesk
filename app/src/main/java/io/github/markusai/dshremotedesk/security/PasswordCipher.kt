@@ -36,12 +36,24 @@ class AesGcmPasswordCipher(
 object AndroidKeystorePasswordCipher {
     private const val KEY_ALIAS = "dsh_remotedesk_password_v1"
 
+    @Volatile private var cachedKey: SecretKey? = null
+
     fun create(): PasswordCipher {
         val cipher = AesGcmCipher { getOrCreateKey() }
         return AesGcmPasswordCipher(cipher)
     }
 
     private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
+        return synchronized(this) {
+            cachedKey?.let { return it }
+            val key = loadOrCreateKey()
+            cachedKey = key
+            key
+        }
+    }
+
+    private fun loadOrCreateKey(): SecretKey {
         val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing = store.getEntry(KEY_ALIAS, null) as? java.security.KeyStore.SecretKeyEntry
         existing?.let { return it.secretKey }

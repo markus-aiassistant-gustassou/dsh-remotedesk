@@ -15,7 +15,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -750,127 +749,36 @@ fun SessionScreen(
         }
 
         if (keyBarVisible && (state.status == SessionStatus.CONNECTED || state.status == SessionStatus.CONNECTING)) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp,
+            SpecialKeyBar(
+                stickyModifiers = stickyModifiers,
+                onToggleModifier = { toggleModifier(it) },
+                onPressVirtualKey = { pressVirtualKey(it) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding(),
-            ) {
-                val modifierKeys = listOf("Ctrl" to 0xA2, "Alt" to 0xA4, "Win" to 0x5B)
-                val actionKeys = listOf(
-                    "Esc" to 0x1B,
-                    "Tab" to 0x09,
-                    "Del" to 0x2E,
-                    "Home" to 0x24,
-                    "End" to 0x23,
-                    "PgUp" to 0x21,
-                    "PgDn" to 0x22,
-                    "↑" to 0x26,
-                    "↓" to 0x28,
-                    "←" to 0x25,
-                    "→" to 0x27,
-                ) + (1..12).map { number -> "F$number" to (0x70 + number - 1) }
-                LazyRow(
-                    modifier = Modifier.padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(modifierKeys, key = { "mod-${it.first}" }) { (label, vk) ->
-                        FilterChip(
-                            selected = vk in stickyModifiers,
-                            onClick = { toggleModifier(vk) },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            ),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
-                    }
-                    items(actionKeys, key = { "key-${it.first}" }) { (label, vk) ->
-                        Button(
-                            onClick = { pressVirtualKey(vk) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
-            }
+            )
         }
 
         val showFailureCard = attemptsExhausted && !retrying &&
             (state.status == SessionStatus.FAILED || state.error == SessionError.ENGINE_NOT_READY)
         if (showFailureCard) {
-            Card(
+            SessionFailureCard(
+                status = state.status,
+                error = state.error,
+                onReconnect = {
+                    releaseStickyModifiers()
+                    started = false
+                    lastSentSize = 0 to 0
+                    menuExpanded = true
+                    reconnectTick++
+                },
+                onDisconnect = { disconnectAndLeave() },
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
                     .padding(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = statusLabel(state.status),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    errorLabel(state.error)?.let { detail ->
-                        Text(
-                            text = detail,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (state.error == SessionError.ENGINE_NOT_READY) {
-                        Text(
-                            text = stringResource(R.string.session_engine_pending_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = stringResource(R.string.session_engine_pending_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (state.error != SessionError.ENGINE_NOT_READY) {
-                        Button(
-                            onClick = {
-                                releaseStickyModifiers()
-                                started = false
-                                lastSentSize = 0 to 0
-                                menuExpanded = true
-                                reconnectTick++
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .padding(top = 8.dp),
-                        ) {
-                            Text(stringResource(R.string.reconnect_button))
-                        }
-                    }
-                    Button(
-                        onClick = { disconnectAndLeave() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(top = 8.dp),
-                    ) {
-                        Text(stringResource(R.string.disconnect))
-                    }
-                }
-            }
+            )
         }
 
         SnackbarHost(
@@ -903,75 +811,31 @@ fun SessionScreen(
                     text = stringResource(R.string.gestures_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.two_finger_scroll_label))
-                            Text(
-                                text = stringResource(R.string.two_finger_scroll_helper),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = twoFingerScrollEnabled,
-                            onCheckedChange = { enabled ->
-                                onTwoFingerScrollChange(enabled)
-                                interactionTick++
-                            },
-                        )
-                    }
+                SettingsCard {
+                    SessionSwitchRow(
+                        labelRes = R.string.two_finger_scroll_label,
+                        helperRes = R.string.two_finger_scroll_helper,
+                        checked = twoFingerScrollEnabled,
+                        onCheckedChange = { enabled ->
+                            onTwoFingerScrollChange(enabled)
+                            interactionTick++
+                        },
+                    )
                 }
                 Text(
                     text = stringResource(R.string.video_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.setting_avc420))
-                            Text(
-                                text = stringResource(R.string.setting_avc420_helper),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = useAvc420,
-                            onCheckedChange = { enabled ->
-                                onUseAvc420Change(enabled)
-                                interactionTick++
-                            },
-                        )
-                    }
+                SettingsCard {
+                    SessionSwitchRow(
+                        labelRes = R.string.setting_avc420,
+                        helperRes = R.string.setting_avc420_helper,
+                        checked = useAvc420,
+                        onCheckedChange = { enabled ->
+                            onUseAvc420Change(enabled)
+                            interactionTick++
+                        },
+                    )
                 }
             }
         }
@@ -983,6 +847,157 @@ fun SessionScreen(
             onAccept = { engine.respondToCertificate(true) },
             onReject = { engine.respondToCertificate(false) },
         )
+    }
+}
+
+private val SessionModifierKeys = listOf("Ctrl" to 0xA2, "Alt" to 0xA4, "Win" to 0x5B)
+
+private val SessionActionKeys = listOf(
+    "Esc" to 0x1B,
+    "Tab" to 0x09,
+    "Del" to 0x2E,
+    "Home" to 0x24,
+    "End" to 0x23,
+    "PgUp" to 0x21,
+    "PgDn" to 0x22,
+    "↑" to 0x26,
+    "↓" to 0x28,
+    "←" to 0x25,
+    "→" to 0x27,
+) + (1..12).map { number -> "F$number" to (0x70 + number - 1) }
+
+@Composable
+private fun SessionSwitchRow(
+    labelRes: Int,
+    helperRes: Int,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(labelRes))
+            Text(
+                text = stringResource(helperRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SpecialKeyBar(
+    stickyModifiers: Set<Int>,
+    onToggleModifier: (Int) -> Unit,
+    onPressVirtualKey: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        modifier = modifier,
+    ) {
+        LazyRow(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(SessionModifierKeys, key = { "mod-${it.first}" }) { (label, vk) ->
+                FilterChip(
+                    selected = vk in stickyModifiers,
+                    onClick = { onToggleModifier(vk) },
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+            items(SessionActionKeys, key = { "key-${it.first}" }) { (label, vk) ->
+                Button(
+                    onClick = { onPressVirtualKey(vk) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(label)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionFailureCard(
+    status: SessionStatus,
+    error: SessionError?,
+    onReconnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = statusLabel(status),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            errorLabel(error)?.let { detail ->
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (error == SessionError.ENGINE_NOT_READY) {
+                Text(
+                    text = stringResource(R.string.session_engine_pending_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(R.string.session_engine_pending_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (error != SessionError.ENGINE_NOT_READY) {
+                Button(
+                    onClick = onReconnect,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(top = 8.dp),
+                ) {
+                    Text(stringResource(R.string.reconnect_button))
+                }
+            }
+            Button(
+                onClick = onDisconnect,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(top = 8.dp),
+            ) {
+                Text(stringResource(R.string.disconnect))
+            }
+        }
     }
 }
 

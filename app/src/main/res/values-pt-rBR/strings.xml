@@ -83,4 +83,7 @@
     <string name="video_title">Vídeo</string>
     <string name="setting_avc420">Usar AVC420 (economizar bateria)</string>
     <string name="setting_avc420_helper">O padrão AVC444 deixa o texto mais nítido, mas gasta mais bateria. Vale a partir da próxima conexão.</string>
+    <string name="back_label">Voltar</string>
+    <string name="password_unreadable_title">Senha salva não pôde ser aberta</string>
+    <string name="password_unreadable_body">A senha guardada desta conexão não pôde ser aberta com a chave deste aparelho. Edite a conexão e digite a senha de novo para continuar usando.</string>
 </resources>

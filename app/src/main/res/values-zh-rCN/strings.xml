@@ -83,4 +83,7 @@
     <string name="video_title">视频</string>
     <string name="setting_avc420">使用 AVC420（省电）</string>
     <string name="setting_avc420_helper">默认 AVC444 文字更清晰，但更耗电。下次连接起生效。</string>
+    <string name="back_label">返回</string>
+    <string name="password_unreadable_title">无法打开已保存的密码</string>
+    <string name="password_unreadable_body">此连接保存的密码无法用本设备的密钥打开。请编辑连接并重新输入密码后继续使用。</string>
 </resources>

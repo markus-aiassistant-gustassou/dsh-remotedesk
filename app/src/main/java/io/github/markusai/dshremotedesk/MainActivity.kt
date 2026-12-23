@@ -6,11 +6,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import io.github.markusai.dshremotedesk.data.AppSettings
 import io.github.markusai.dshremotedesk.data.SharedPreferencesAppSettingsStore
@@ -81,6 +88,13 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // uiMode esta no configChanges do Manifest: sem sair do app, os
+        // icones da barra do sistema nao se atualizavam ao alternar tema.
+        applySystemBars()
+    }
+
     private fun applySystemBars() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -104,6 +118,7 @@ private fun AppRoot(
     var profiles by remember { mutableStateOf(loadProfiles()) }
     var appSettings by remember { mutableStateOf(initialSettings) }
     var screen by remember { mutableStateOf<Screen>(Screen.List) }
+    var unreadableProfile by remember { mutableStateOf<ConnectionProfile?>(null) }
 
     when (val current = screen) {
         Screen.List -> ConnectionsScreen(
@@ -116,8 +131,12 @@ private fun AppRoot(
                 }
             },
             onConnect = { profile ->
-                val plain = decryptPassword(profile.passwordCiphertext).orEmpty()
-                screen = Screen.Session(profile, plain)
+                val plain = decryptPassword(profile.passwordCiphertext)
+                if (profile.passwordCiphertext.isNotEmpty() && plain == null) {
+                    unreadableProfile = profile
+                } else {
+                    screen = Screen.Session(profile, plain.orEmpty())
+                }
             },
             onOpenSettings = { screen = Screen.Settings },
         )
@@ -181,5 +200,32 @@ private fun AppRoot(
                 },
             )
         }
+    }
+
+    unreadableProfile?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { unreadableProfile = null },
+            title = { Text(stringResource(R.string.password_unreadable_title)) },
+            text = { Text(stringResource(R.string.password_unreadable_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        unreadableProfile = null
+                        screen = Screen.Edit(profile)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.edit_connection))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { unreadableProfile = null },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }

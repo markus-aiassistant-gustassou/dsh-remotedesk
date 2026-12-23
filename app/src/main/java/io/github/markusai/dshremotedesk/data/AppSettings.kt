@@ -69,14 +69,17 @@ class SharedPreferencesAppSettingsStore(context: Context) : AppSettingsStore {
         },
     )
 
-    override fun save(settings: AppSettings): Boolean = preferences.edit()
-        .putBoolean(KEY_KEEP_SCREEN_ON, settings.keepScreenOn)
-        .putBoolean(KEY_AUTO_KEYBOARD, settings.autoKeyboard)
-        .putString(KEY_TOUCH_MODE, settings.defaultTouchMode.name)
-        .putString(KEY_RESOLUTION, settings.defaultResolution.name)
-        .putBoolean(KEY_TWO_FINGER_SCROLL, settings.twoFingerScrollEnabled)
-        .putBoolean(KEY_USE_AVC420, settings.useAvc420)
-        .commit()
+    override fun save(settings: AppSettings): Boolean {
+        preferences.edit()
+            .putBoolean(KEY_KEEP_SCREEN_ON, settings.keepScreenOn)
+            .putBoolean(KEY_AUTO_KEYBOARD, settings.autoKeyboard)
+            .putString(KEY_TOUCH_MODE, settings.defaultTouchMode.name)
+            .putString(KEY_RESOLUTION, settings.defaultResolution.name)
+            .putBoolean(KEY_TWO_FINGER_SCROLL, settings.twoFingerScrollEnabled)
+            .putBoolean(KEY_USE_AVC420, settings.useAvc420)
+            .apply()
+        return true
+    }
 
     private companion object {
         const val PREFERENCES_NAME = "settings"
