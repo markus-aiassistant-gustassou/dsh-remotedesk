@@ -161,6 +161,20 @@ object PointerMath {
         return (vx * scale) to (vy * scale)
     }
 
+    /**
+     * Verdadeiro quando o toque atual e o segundo voltar dentro da janela
+     * aberta pelo primeiro. Zero marca nenhum primeiro toque pendente.
+     */
+    fun isSecondBack(
+        firstBackAtMs: Long,
+        nowMs: Long,
+        windowMs: Long = 3000L,
+    ): Boolean {
+        if (firstBackAtMs <= 0L) return false
+        val elapsed = nowMs - firstBackAtMs
+        return elapsed in 0..windowMs
+    }
+
     fun preservedCursor(
         oldX: Float,
         oldY: Float,

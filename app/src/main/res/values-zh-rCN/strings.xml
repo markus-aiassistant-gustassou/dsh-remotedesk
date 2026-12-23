@@ -75,5 +75,6 @@
     <string name="microphone_permission_denied">麦克风权限被拒绝，因此麦克风保持关闭。</string>
     <string name="keybar_label">特殊按键栏</string>
     <string name="drag_menu_handle">移动菜单</string>
+    <string name="back_disconnect_hint">再次按返回键断开连接</string>
     <string name="keyboard_label">键盘</string>
 </resources>

@@ -5,6 +5,8 @@ import io.github.markusai.dshremotedesk.model.ConnectionProfile
 import io.github.markusai.dshremotedesk.model.TouchMode
 import io.github.markusai.dshremotedesk.ui.PointerMath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PointerMathTest {
@@ -241,6 +243,27 @@ class PointerMathTest {
         val (vx, vy) = PointerMath.clampVelocity(1000f, 0f, maxPxPerSec = 500f)
         assertEquals(500f, vx, 0.001f)
         assertEquals(0f, vy, 0.001f)
+    }
+
+    @Test
+    fun secondBackWithinWindowCounts() {
+        assertTrue(PointerMath.isSecondBack(firstBackAtMs = 1000L, nowMs = 3000L))
+    }
+
+    @Test
+    fun secondBackExactlyAtWindowEdgeCounts() {
+        assertTrue(PointerMath.isSecondBack(firstBackAtMs = 1000L, nowMs = 4000L))
+    }
+
+    @Test
+    fun secondBackAfterWindowDoesNotCount() {
+        assertFalse(PointerMath.isSecondBack(firstBackAtMs = 1000L, nowMs = 4001L))
+    }
+
+    @Test
+    fun secondBackWithoutFirstDoesNotCount() {
+        assertFalse(PointerMath.isSecondBack(firstBackAtMs = 0L, nowMs = 1000L))
+        assertFalse(PointerMath.isSecondBack(firstBackAtMs = 0L, nowMs = 60000L))
     }
 
     @Test

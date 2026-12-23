@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -40,7 +41,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
@@ -54,6 +54,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +68,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +142,8 @@ fun SessionScreen(
     var retrying by remember { mutableStateOf(false) }
     var attemptsExhausted by remember { mutableStateOf(false) }
     var reconnectTick by remember { mutableIntStateOf(0) }
+    var firstBackAtMs by remember { mutableLongStateOf(0L) }
+    val snackbarHostState = remember { SnackbarHostState() }
     var lastSentSize by remember { mutableStateOf(0 to 0) }
     var remoteView by remember { mutableStateOf<RemoteSurfaceView?>(null) }
     var menuExpanded by remember { mutableStateOf(true) }
@@ -255,6 +261,12 @@ fun SessionScreen(
         stickyModifiers = emptySet()
     }
 
+    fun disconnectAndLeave() {
+        releaseStickyModifiers()
+        engine.disconnect()
+        onDisconnect()
+    }
+
     fun withStickyModifiers(block: () -> Unit) {
         val active = stickyModifiers
         if (active.isEmpty()) {
@@ -351,6 +363,37 @@ fun SessionScreen(
         if (target != lastSentSize) {
             engine.resize(target.first, target.second)
             lastSentSize = target
+        }
+    }
+
+    val backHintText = stringResource(R.string.back_disconnect_hint)
+
+    BackHandler(
+        enabled = state.status == SessionStatus.CONNECTING || state.status == SessionStatus.CONNECTED,
+    ) {
+        if (keyBarVisible) {
+            keyBarVisible = false
+            firstBackAtMs = 0L
+            snackbarHostState.currentSnackbarData?.dismiss()
+            return@BackHandler
+        }
+        val now = System.currentTimeMillis()
+        if (PointerMath.isSecondBack(firstBackAtMs, now)) {
+            disconnectAndLeave()
+        } else {
+            firstBackAtMs = now
+            menuScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(backHintText)
+            }
+        }
+    }
+
+    LaunchedEffect(firstBackAtMs) {
+        if (firstBackAtMs > 0L) {
+            delay(3000)
+            firstBackAtMs = 0L
+            snackbarHostState.currentSnackbarData?.dismiss()
         }
     }
 
@@ -637,15 +680,6 @@ fun SessionScreen(
                                     interactionTick++
                                 },
                             )
-                            SessionIconButton(
-                                icon = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.disconnect),
-                                onClick = {
-                                    releaseStickyModifiers()
-                                    engine.disconnect()
-                                    onDisconnect()
-                                },
-                            )
                         }
                     } else {
                         Box(
@@ -776,11 +810,7 @@ fun SessionScreen(
                         }
                     }
                     Button(
-                        onClick = {
-                            releaseStickyModifiers()
-                            engine.disconnect()
-                            onDisconnect()
-                        },
+                        onClick = { disconnectAndLeave() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
@@ -791,6 +821,21 @@ fun SessionScreen(
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
     }
 
     certificatePrompt?.let { prompt ->

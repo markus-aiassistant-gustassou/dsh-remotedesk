@@ -75,5 +75,6 @@
     <string name="microphone_permission_denied">Se denegó el permiso del micrófono, por lo que permanece apagado.</string>
     <string name="keybar_label">Barra de teclas especiales</string>
     <string name="drag_menu_handle">Mover menú</string>
+    <string name="back_disconnect_hint">Pulsa atrás otra vez para desconectar</string>
     <string name="keyboard_label">Teclado</string>
 </resources>
